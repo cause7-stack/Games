@@ -224,7 +224,23 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
   let newBest = false, shake = 0, deadT = 0, flashT = 0, lastMilestone = 0, blinkT = 2.5;
   let rankText = '', runId = 0;
   let obs = [], parts = [], bgSq = [];
-  const p = { y: 0, vy: 0, ang: 0, grounded: true, holdT: 0, coyote: 0, buffer: 0, alive: true, squash: 1 };
+  const p = { y: 0, vy: 0, ang: 0, grounded: true, holdT: 0, coyote: 0, buffer: 0, alive: true, squash: 1, grav: 1, w: S, h: S };
+
+  // ---------- surprise modes (portal every 1000 points, 10 seconds each) ----------
+  const MODE_SECONDS = 10, SURPRISE_EVERY = 1000, CEIL = 150;
+  const MODE_INFO = {
+    gravity: { name: 'Gravity flip', hint: 'You run on the ceiling. Jump goes down', color: '#E6A100' },
+    mini:    { name: 'Mini',         hint: 'Half size, lower jumps', color: '#2F9E44' },
+    ball:    { name: 'Ball',         hint: 'Jump flips you between floor and ceiling', color: '#E8590C' },
+    ship:    { name: 'Ship',         hint: 'Hold to fly up, let go to drop', color: '#7048E8' },
+    mirror:  { name: 'Mirror',       hint: 'Everything runs the other way', color: '#1098AD' }
+  };
+  let mode = 'normal';          // normal | gravity | mini | ball | ship | mirror
+  let phase = 'normal';         // normal | entryPending | entryPlaced | inMode | exitPending | exitPlaced
+  let pendingMode = null, lastMode = null, modeT = 0, nextSurprise = SURPRISE_EVERY, ballSide = 'floor';
+  let bannerT = 0, bannerText = '', bannerHint = '', bannerColor = '';
+  const ceilY = () => groundY - CEIL;
+  const ceilOn = () => mode === 'gravity' || mode === 'ball' || mode === 'ship';
 
   // Scores from the easier first version are kept under the old keys and no longer used.
   best = parseInt(lsGet('cuberun-best2'), 10) || 0;
@@ -328,28 +344,74 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
   function reset(){
     score = 0; dist = 0; elapsed = 0; speed = speedAt(0); lastMilestone = 0;
     obs = []; parts = []; sinceSpawn = 0; nextGap = worldW * 0.6;
+    mode = 'normal'; phase = 'normal'; pendingMode = null; modeT = 0; nextSurprise = SURPRISE_EVERY; bannerT = 0;
+    p.grav = 1; p.w = S; p.h = S;
     p.y = groundY - S; p.vy = 0; p.ang = 0; p.grounded = true; p.holdT = 0;
     p.coyote = 0; p.buffer = 0; p.alive = true; p.squash = 1;
   }
   function start(){ reset(); runId++; rankText = ''; state = 'running'; blip(440, 880, 0.12); }
 
   function jump(){
-    p.vy = JV; p.grounded = false; p.coyote = 0; p.holdT = HOLD_T; p.buffer = 0; p.squash = 1.12;
+    p.vy = JV * (mode === 'mini' ? 0.78 : 1) * p.grav;
+    p.grounded = false; p.coyote = 0; p.holdT = HOLD_T; p.buffer = 0; p.squash = 1.12;
     blip(520, 900, 0.09, 'square', 0.045);
+  }
+  function flip(){ // ball mode
+    p.grav = -p.grav; p.vy = 180 * p.grav;
+    p.grounded = false; p.coyote = 0; p.buffer = 0; p.squash = 1.1;
+    blip(400, 700, 0.08, 'square', 0.045);
   }
   function press(){
     held = true;
     if (state !== 'running') return;
+    if (mode === 'ship') return; // ship flies while held
+    if (mode === 'ball') { if (p.grounded || p.coyote > 0) flip(); else p.buffer = 0.12; return; }
     if (p.grounded || p.coyote > 0) jump(); else p.buffer = 0.13;
   }
   function release(){ held = false; p.holdT = 0; }
   function fastDrop(){
-    if (state === 'running' && !p.grounded) { p.vy = Math.max(p.vy, DROP_V); p.holdT = 0; }
+    if (state !== 'running' || p.grounded || mode === 'ship' || mode === 'ball') return;
+    p.vy = p.grav > 0 ? Math.max(p.vy, DROP_V) : Math.min(p.vy, -DROP_V);
+    p.holdT = 0;
+  }
+
+  // keep the side the player stands on in place while changing size
+  function resizePlayer(w, h){
+    if (p.grav > 0) { const bottom = p.y + p.h; p.h = h; p.y = bottom - h; } else p.h = h;
+    p.w = w;
+  }
+  function pickMode(){
+    const all = Object.keys(MODE_INFO).filter(m => m !== lastMode);
+    return all[Math.floor(Math.random() * all.length)];
+  }
+  function showBanner(text, hint, color){ bannerText = text; bannerHint = hint; bannerColor = color; bannerT = 1.8; }
+  function beginMode(m){
+    mode = m; lastMode = m; phase = 'inMode'; modeT = MODE_SECONDS;
+    p.holdT = 0; p.buffer = 0;
+    if (m === 'gravity') { p.grav = -1; p.grounded = false; }
+    if (m === 'mini') resizePlayer(S / 2, S / 2);
+    if (m === 'ship') { resizePlayer(S, 20); p.grounded = false; p.ang = 0; }
+    if (m === 'ball') ballSide = 'floor';
+    sinceSpawn = 0; nextGap = speed * 0.75;
+    const info = MODE_INFO[m];
+    showBanner(info.name, info.hint, info.color);
+    blip(300, 1200, 0.3, 'square', 0.05);
+  }
+  function endMode(){
+    mode = 'normal'; phase = 'normal'; modeT = 0;
+    p.grav = 1; p.grounded = false; p.holdT = 0; p.buffer = 0;
+    resizePlayer(S, S);
+    if (p.y + p.h > groundY) p.y = groundY - p.h;
+    p.ang = 0;
+    nextSurprise = (Math.floor(score / SURPRISE_EVERY) + 1) * SURPRISE_EVERY;
+    sinceSpawn = 0; nextGap = speed * 0.75;
+    showBanner('Back to normal', '', C.ink);
+    blip(1200, 400, 0.25, 'square', 0.045);
   }
 
   function die(){
     state = 'dead'; deadT = 0; shake = 0.3; p.alive = false; held = false;
-    const cx = PX + S / 2, cy = p.y + S / 2;
+    const cx = PX + p.w / 2, cy = p.y + p.h / 2;
     for (let i = 0; i < 22; i++) {
       const a = Math.random() * Math.PI * 2, v = 120 + Math.random() * 380;
       parts.push({ x: cx, y: cy, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 120, life: 0.9 + Math.random() * 0.5,
@@ -370,24 +432,44 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
   }
 
   // ---------- obstacles ----------
-  function addSpikes(x, n){ obs.push({ type: 'spike', x, y: groundY - 26, w: 24 * n, h: 26, n }); return 24 * n; }
-  function addBlock(x, w, h){ obs.push({ type: 'block', x, y: groundY - h, w, h }); return w; }
-  function addSaw(x, cy){ const r = 14; obs.push({ type: 'saw', x, y: cy - r, w: r * 2, h: r * 2, r, cy, spin: 0 }); return r * 2; }
-  // A saw that bobs between ground level (jump over it) and head height (stay down).
-  function addMovingSaw(x){
-    const r = 14, base = groundY - 33, amp = 19, phase = Math.random() * Math.PI * 2, freq = 3.2 + Math.random() * 0.8;
-    const cy = base + Math.sin(phase) * amp;
-    obs.push({ type: 'saw', x, y: cy - r, w: r * 2, h: r * 2, r, cy, spin: 0, base, amp, phase, freq, t: 0 });
+  // side: 'floor' (sits on the ground) or 'ceil' (hangs from the ceiling)
+  function addSpikes(x, n, side = 'floor'){
+    obs.push({ type: 'spike', side, x, y: side === 'ceil' ? ceilY() : groundY - 26, w: 24 * n, h: 26, n });
+    return 24 * n;
+  }
+  function addBlock(x, w, h, side = 'floor'){
+    obs.push({ type: 'block', side, x, y: side === 'ceil' ? ceilY() : groundY - h, w, h });
+    return w;
+  }
+  // rel: distance from the surface to the saw's centre
+  function addSawRel(x, rel, side = 'floor'){
+    const r = 14, cy = side === 'ceil' ? ceilY() + rel : groundY - rel;
+    obs.push({ type: 'saw', side, x, y: cy - r, w: r * 2, h: r * 2, r, cy, spin: 0 });
     return r * 2;
+  }
+  // A saw that bobs between surface level (jump over it) and head height (stay down).
+  function addMovingSaw(x, side = 'floor'){
+    const r = 14, base = side === 'ceil' ? ceilY() + 33 : groundY - 33, amp = 19;
+    const ph = Math.random() * Math.PI * 2, freq = 3.2 + Math.random() * 0.8;
+    const cy = base + Math.sin(ph) * amp;
+    obs.push({ type: 'saw', side, x, y: cy - r, w: r * 2, h: r * 2, r, cy, spin: 0, base, amp, phase: ph, freq, t: 0 });
+    return r * 2;
+  }
+  function addPortal(x, m, exit){
+    obs.push({ type: 'portal', x, y: ceilY() - 6, w: 22, h: CEIL + 10, mode: m, exit, used: false });
+    return 22;
   }
 
   // Speed: quick rise in the first minute, then keeps creeping up with no plateau.
   function speedAt(t){ return Math.min(1200, 360 + 400 * (1 - Math.exp(-t / 40)) + 2.5 * t); }
 
-  function spawn(){
-    const d = Math.min(1, elapsed / 75);     // how far through the obstacle unlocks
-    const tight = Math.min(1, elapsed / 90); // how far the gaps have shrunk
-    const x = worldW + 30;
+  function weighted(opts){
+    let total = opts.reduce((a, o) => a + o[1], 0), r = Math.random() * total;
+    for (const o of opts) { if ((r -= o[1]) <= 0) return o[0]; }
+    return opts[0][0];
+  }
+  function pickNormal(){
+    const d = Math.min(1, elapsed / 75); // how far through the obstacle unlocks
     const opts = [['s1', 3 - 1.5 * d], ['s2', 2.2], ['block', 1.2]];
     if (d > 0.1)  opts.push(['pillar', 1.2]);
     if (d > 0.15) opts.push(['sawLow', 1]);
@@ -399,45 +481,89 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
     if (d > 0.45) opts.push(['stairs', 1]);
     if (d > 0.5)  opts.push(['blockRun', 1]);
     if (d > 0.6)  opts.push(['sawPair', 1]);
-    let total = opts.reduce((a, o) => a + o[1], 0), r = Math.random() * total, pick = opts[0][0];
-    for (const o of opts) { if ((r -= o[1]) <= 0) { pick = o[0]; break; } }
+    return weighted(opts);
+  }
+  const GRAVITY_SET = [['s1', 2], ['s2', 2], ['s3', 1.2], ['block', 1.2], ['sawLow', 1], ['sawMid', 1.2],
+                       ['moving', 1], ['blockSpikes', 1], ['doubleSpike', 1.2], ['spikeSaw', 1], ['stairs', 0.8]];
+  const MINI_SET = [['s1', 2], ['s2', 2], ['s3', 1.3], ['block', 1.2], ['sawLow', 1], ['miniGap', 1.8], ['doubleSpike', 1.2]];
 
+  function spawnPattern(pick, x, side){
     let w = 0, x2;
     switch (pick) {
-      case 's1': w = addSpikes(x, 1); break;
-      case 's2': w = addSpikes(x, 2); break;
-      case 's3': w = addSpikes(x, 3); break;
-      case 'block': w = addBlock(x, 30, 30); break;
-      case 'pillar': w = addBlock(x, 28, 58); break;
-      case 'sawLow': w = addSaw(x, groundY - 15); break;
-      case 'sawMid': w = addSaw(x, groundY - S - 22); break;
-      case 'moving': w = addMovingSaw(x); break;
-      case 'blockSpikes': w = addBlock(x, 30, 30); w += addSpikes(x + 30, 2); break;
-      case 'stairs': w = addBlock(x, 30, 30); w += addBlock(x + 30, 30, 58); break;
+      case 's1': w = addSpikes(x, 1, side); break;
+      case 's2': w = addSpikes(x, 2, side); break;
+      case 's3': w = addSpikes(x, 3, side); break;
+      case 'block': w = addBlock(x, 30, 30, side); break;
+      case 'pillar': w = addBlock(x, 28, 58, side); break;
+      case 'sawLow': w = addSawRel(x, 15, side); break;
+      case 'sawMid': w = addSawRel(x, S + 22, side); break;
+      case 'miniGap': w = addSawRel(x, 35, side); break; // only a mini player fits under it
+      case 'moving': w = addMovingSaw(x, side); break;
+      case 'blockSpikes': w = addBlock(x, 30, 30, side); w += addSpikes(x + 30, 2, side); break;
+      case 'stairs': w = addBlock(x, 30, 30, side); w += addBlock(x + 30, 30, 58, side); break;
       // combos: two quick actions in a row
       case 'doubleSpike': // jump, land, jump again
-        w = addSpikes(x, 1 + (Math.random() < 0.5 ? 1 : 0));
+        w = addSpikes(x, 1 + (Math.random() < 0.5 ? 1 : 0), side);
         x2 = x + w + speed * 0.55;
-        w = x2 - x + addSpikes(x2, 1 + (Math.random() < 0.4 ? 1 : 0));
+        w = x2 - x + addSpikes(x2, 1 + (Math.random() < 0.4 ? 1 : 0), side);
         break;
-      case 'spikeSaw': // jump the spike, then stay down under the saw
-        w = addSpikes(x, 1);
+      case 'spikeSaw': // jump the spike, then stay put under the saw
+        w = addSpikes(x, 1, side);
         x2 = x + w + speed * 0.6;
-        w = x2 - x + addSaw(x2, groundY - S - 22);
+        w = x2 - x + addSawRel(x2, S + 22, side);
         break;
       case 'blockRun': // block, spike pit, block
-        addBlock(x, 30, 30); addSpikes(x + 30, 2);
-        w = 78 + addBlock(x + 78, 30, 30);
+        addBlock(x, 30, 30, side); addSpikes(x + 30, 2, side);
+        w = 78 + addBlock(x + 78, 30, 30, side);
         break;
-      case 'sawPair': // jump the low saw, then stay down under the high one
-        w = addSaw(x, groundY - 15);
+      case 'sawPair': // jump the low saw, then stay put under the high one
+        w = addSawRel(x, 15, side);
         x2 = x + w + speed * 0.6;
-        w = x2 - x + addSaw(x2, groundY - S - 22);
+        w = x2 - x + addSawRel(x2, S + 22, side);
         break;
     }
-    // Gaps shrink from 0.62-1.22 s to 0.40-0.80 s over the first 90 seconds.
-    const gapMin = 0.62 - 0.22 * tight, gapRange = 0.6 - 0.2 * tight;
-    nextGap = w + speed * (gapMin + Math.random() * gapRange) + 40;
+    return w;
+  }
+  // Gaps shrink from 0.62-1.22 s to 0.40-0.80 s over the first 90 seconds.
+  function gapAfter(w){
+    const tight = Math.min(1, elapsed / 90);
+    return w + speed * ((0.62 - 0.22 * tight) + Math.random() * (0.6 - 0.2 * tight)) + 40;
+  }
+
+  function spawn(){
+    const x = worldW + 30;
+    if (phase === 'entryPending') { addPortal(x, pendingMode, false); phase = 'entryPlaced'; nextGap = 40; return; }
+    if (phase === 'exitPending')  { addPortal(x, null, true); phase = 'exitPlaced'; nextGap = 40; return; }
+    if (phase === 'entryPlaced' || phase === 'exitPlaced') { nextGap = 40; return; } // wait for the player to reach the portal
+    if (phase === 'inMode') return spawnMode(x);
+    nextGap = gapAfter(spawnPattern(pickNormal(), x, 'floor'));
+  }
+
+  function spawnMode(x){
+    let w = 0;
+    switch (mode) {
+      case 'gravity': nextGap = gapAfter(spawnPattern(weighted(GRAVITY_SET), x, 'ceil')); return;
+      case 'mini':    nextGap = gapAfter(spawnPattern(weighted(MINI_SET), x, 'floor')); return;
+      case 'mirror':  nextGap = gapAfter(spawnPattern(pickNormal(), x, 'floor')); return;
+      case 'ball': {  // obstacles alternate floor, ceiling, floor...
+        const side = ballSide;
+        ballSide = side === 'floor' ? 'ceil' : 'floor';
+        w = Math.random() < 0.75 ? addSpikes(x, 1 + Math.floor(Math.random() * 3), side) : addSawRel(x, 15, side);
+        nextGap = w + speed * (0.62 + Math.random() * 0.3) + 30;
+        return;
+      }
+      case 'ship': {
+        const r = Math.random();
+        if (r < 0.3) w = addBlock(x, 26, 45 + Math.random() * 50, 'floor');
+        else if (r < 0.6) w = addBlock(x, 26, 45 + Math.random() * 50, 'ceil');
+        else if (r < 0.85) { // a gap to thread through
+          const gap = 82 + Math.random() * 14, h1 = 25 + Math.random() * (CEIL - gap - 50);
+          addBlock(x, 26, h1, 'floor'); addBlock(x, 26, CEIL - gap - h1, 'ceil'); w = 26;
+        } else w = addSawRel(x, CEIL / 2, 'floor'); // saw in the middle: go over or under
+        nextGap = w + speed * (0.55 + Math.random() * 0.3) + 30;
+        return;
+      }
+    }
   }
 
   // ---------- collision helpers ----------
@@ -465,65 +591,101 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
       }
     }
     obs = obs.filter(o => o.x + o.w > -60);
+
+    // portals and mode timing
+    for (const o of obs) {
+      if (o.type === 'portal' && !o.used && o.x + o.w / 2 <= PX + p.w / 2) {
+        o.used = true;
+        if (o.exit) endMode(); else beginMode(o.mode);
+      }
+    }
+    if (phase === 'normal' && score >= nextSurprise) { phase = 'entryPending'; pendingMode = pickMode(); }
+    if (phase === 'inMode') { modeT -= dt; if (modeT <= 0) { modeT = 0; phase = 'exitPending'; } }
+
     sinceSpawn += dx;
     if (sinceSpawn >= nextGap) { spawn(); sinceSpawn = 0; }
 
     for (const b of bgSq) { b.x -= dx * b.par; b.rot += b.vr * dt; if (b.x < -40) { b.x += 1400; b.y = Math.random(); } }
 
-    // player
-    const prevBottom = p.y + S;
-    let g = G;
-    if (p.holdT > 0 && held && p.vy < 0) { g = G * HOLD_G; p.holdT -= dt; }
-    p.vy = Math.min(1600, p.vy + g * dt);
-    p.y += p.vy * dt;
-
-    const wasGrounded = p.grounded;
-    p.grounded = false;
-    for (const o of obs) {
-      if (o.type !== 'block') continue;
-      if (PX + 3 < o.x + o.w && PX + S - 3 > o.x && p.vy >= 0 && prevBottom <= o.y + 8 && p.y + S >= o.y) {
-        p.y = o.y - S; p.vy = 0; p.grounded = true;
-      }
-    }
-    if (p.y + S >= groundY) { p.y = groundY - S; p.vy = 0; p.grounded = true; }
-
-    if (p.grounded) {
-      if (!wasGrounded) {
-        p.squash = 0.82;
-        for (let i = 0; i < 5; i++) parts.push({ x: PX + Math.random() * S, y: p.y + S, vx: -speed * 0.4 - Math.random() * 80,
-          vy: -40 - Math.random() * 90, life: 0.35, max: 0.35, size: 3, color: 'ink', g: 600 });
-        if (p.buffer > 0 || held) { jump(); }
-      }
-      if (p.grounded) p.coyote = 0.08;
+    // ----- player -----
+    const H = p.h, k = p.w / S, prevTop = p.y, prevBottom = p.y + H, wasGrounded = p.grounded;
+    if (mode === 'ship') {
+      p.vy = Math.max(-430, Math.min(430, p.vy + (held ? -1700 : 1500) * dt));
+      p.y += p.vy * dt;
+      p.grounded = false;
+      if (p.y < ceilY()) { p.y = ceilY(); if (p.vy < 0) p.vy = 0; }
+      if (p.y + H > groundY) { p.y = groundY - H; if (p.vy > 0) p.vy = 0; }
+      p.ang += ((p.vy / 430) * 0.45 - p.ang) * Math.min(1, dt * 12);
+      if (held && Math.random() < 0.6) parts.push({ x: PX - 8, y: p.y + H / 2 + 3, vx: -speed * 0.5, vy: (Math.random() - 0.5) * 40,
+        life: 0.25, max: 0.25, size: 3 + Math.random() * 2, color: 'cube', g: 0 });
     } else {
-      p.coyote -= dt;
-    }
-    if (p.buffer > 0) p.buffer -= dt;
+      let g = G * (mode === 'ball' ? 0.9 : 1);
+      if (mode !== 'ball' && p.holdT > 0 && held && p.vy * p.grav < 0) { g *= HOLD_G; p.holdT -= dt; }
+      p.vy = Math.max(-1600, Math.min(1600, p.vy + g * p.grav * dt));
+      p.y += p.vy * dt;
 
-    if (skin === 'ball') p.ang += p.grounded ? dx / 15 : SPIN * 1.2 * dt;
-    else if (!p.grounded) p.ang += SPIN * dt;
+      p.grounded = false;
+      for (const o of obs) {
+        if (o.type !== 'block' || !(PX + 3 < o.x + o.w && PX + p.w - 3 > o.x)) continue;
+        if (p.grav > 0 && p.vy >= 0 && prevBottom <= o.y + 8 && p.y + H >= o.y) { p.y = o.y - H; p.vy = 0; p.grounded = true; }
+        else if (p.grav < 0 && p.vy <= 0 && prevTop >= o.y + o.h - 8 && p.y <= o.y + o.h) { p.y = o.y + o.h; p.vy = 0; p.grounded = true; }
+      }
+      if (p.y + H >= groundY) { p.y = groundY - H; if (p.grav > 0) { p.vy = 0; p.grounded = true; } else if (p.vy > 0) p.vy = 0; }
+      if (ceilOn() && p.y <= ceilY()) { p.y = ceilY(); if (p.grav < 0) { p.vy = 0; p.grounded = true; } else if (p.vy < 0) p.vy = 0; }
+
+      if (p.grounded) {
+        if (!wasGrounded) {
+          p.squash = 0.82;
+          const sy = p.grav > 0 ? p.y + H : p.y;
+          for (let i = 0; i < 5; i++) parts.push({ x: PX + Math.random() * p.w, y: sy, vx: -speed * 0.4 - Math.random() * 80,
+            vy: (-40 - Math.random() * 90) * p.grav, life: 0.35, max: 0.35, size: 3, color: 'ink', g: 600 * p.grav });
+          if (mode === 'ball') { if (p.buffer > 0) flip(); }
+          else if (p.buffer > 0 || held) jump();
+        }
+        if (p.grounded) p.coyote = 0.08;
+      } else {
+        p.coyote -= dt;
+      }
+      if (p.buffer > 0) p.buffer -= dt;
+
+      if (mode === 'ball') p.ang += (p.grounded ? dx / (p.w / 2) : SPIN * 1.2 * dt) * p.grav;
+      else if (skin === 'ball') p.ang += p.grounded ? dx / (p.w / 2) : SPIN * 1.2 * dt;
+      else if (!p.grounded) p.ang += SPIN * dt * (mode === 'mini' ? 1.3 : 1);
+      else {
+        const q = Math.PI / 2, target = Math.round(p.ang / q) * q;
+        p.ang += (target - p.ang) * Math.min(1, dt * 25);
+      }
+
+      // trail
+      if (p.grounded && Math.random() < 0.5) {
+        const ty = p.grav > 0 ? p.y + H - (5 + Math.random() * 8) * k : p.y + (5 + Math.random() * 8) * k;
+        parts.push({ x: PX + 2, y: ty, vx: -speed * 0.55, vy: (-10 - Math.random() * 20) * p.grav,
+                     life: 0.3, max: 0.3, size: (3 + Math.random() * 3) * k, color: skin === 'ball' ? 'muted' : 'cube', g: 0 });
+      }
+    }
+
+    // ----- deadly collisions -----
+    let x1, x2, y1, y2;
+    if (mode === 'ship') { x1 = PX + 3; x2 = PX + p.w - 3; y1 = p.y + 3; y2 = p.y + p.h - 2; }
     else {
-      const q = Math.PI / 2, target = Math.round(p.ang / q) * q;
-      p.ang += (target - p.ang) * Math.min(1, dt * 25);
+      const ins = (skin === 'ball' ? 6 : 4) * k;
+      x1 = PX + ins; x2 = PX + p.w - ins;
+      y1 = p.grav > 0 ? p.y + ins : p.y + 2 * k;
+      y2 = p.grav > 0 ? p.y + p.h - 2 * k : p.y + p.h - ins;
     }
-
-    // trail
-    if (p.grounded && Math.random() < 0.5) {
-      parts.push({ x: PX + 2, y: p.y + S - 5 - Math.random() * 8, vx: -speed * 0.55, vy: -10 - Math.random() * 20,
-                   life: 0.3, max: 0.3, size: 3 + Math.random() * 3, color: skin === 'ball' ? 'muted' : 'cube', g: 0 });
-    }
-
-    // deadly collisions
-    const ins = skin === 'ball' ? 6 : 4;
-    const x1 = PX + ins, x2 = PX + S - ins, y1 = p.y + ins, y2 = p.y + S - 2;
     for (const o of obs) {
       if (o.type === 'block') {
-        if (rectHit(x1, y1, x2, y2, o.x, o.y + 5, o.x + o.w, o.y + o.h)) return die();
+        // a small lip on the standing side so landing on a block is safe (not in ship mode)
+        const lipTop = mode !== 'ship' && o.side !== 'ceil' ? 5 : 0, lipBot = mode !== 'ship' && o.side === 'ceil' ? 5 : 0;
+        if (rectHit(x1, y1, x2, y2, o.x, o.y + lipTop, o.x + o.w, o.y + o.h - lipBot)) return die();
       } else if (o.type === 'spike') {
         for (let i = 0; i < o.n; i++) {
           const sx = o.x + i * 24;
-          if (rectHit(x1, y1, x2, y2, sx + 7, o.y + 11, sx + 17, o.y + 26) ||
-              rectHit(x1, y1, x2, y2, sx + 10, o.y + 3, sx + 14, o.y + 11)) return die();
+          if (o.side === 'ceil') {
+            if (rectHit(x1, y1, x2, y2, sx + 7, o.y, sx + 17, o.y + 15) ||
+                rectHit(x1, y1, x2, y2, sx + 10, o.y + 15, sx + 14, o.y + 23)) return die();
+          } else if (rectHit(x1, y1, x2, y2, sx + 7, o.y + 11, sx + 17, o.y + 26) ||
+                     rectHit(x1, y1, x2, y2, sx + 10, o.y + 3, sx + 14, o.y + 11)) return die();
         }
       } else if (o.type === 'saw') {
         if (circleRect(o.x + o.r, o.cy, o.r - 3, x1, y1, x2, y2)) return die();
@@ -537,12 +699,13 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
     parts = parts.filter(q => q.life > 0);
     if (shake > 0) shake -= dt;
     if (flashT > 0) flashT -= dt;
+    if (bannerT > 0 && state === 'running') bannerT -= dt;
     if (state === 'dead') deadT += dt;
     p.squash += (1 - p.squash) * Math.min(1, dt * 14);
     blinkT -= dt; if (blinkT < -0.12) blinkT = 2 + Math.random() * 3;
     if (state === 'ready') {
       for (const b of bgSq) { b.x -= 30 * b.par * dt; b.rot += b.vr * dt; if (b.x < -40) { b.x += 1400; b.y = Math.random(); } }
-      p.y = groundY - S;
+      p.y = groundY - p.h;
     }
   }
 
@@ -579,13 +742,40 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
     ctx.beginPath(); ctx.arc(0, 0, R - 0.6, 0, Math.PI * 2); ctx.strokeStyle = dark; ctx.lineWidth = 1.2; ctx.stroke();
   }
 
+  function drawSkin(){ if (skin === 'ball') drawBall(); else drawCubeBody(); }
+
+  function drawShip(){
+    // hull
+    ctx.fillStyle = C['cube-dark'];
+    ctx.beginPath(); ctx.moveTo(-16, -1); ctx.lineTo(9, -1); ctx.lineTo(17, 7); ctx.lineTo(-16, 9); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = C.cube; ctx.fillRect(-13, 1, 20, 3);
+    if (held && state === 'running') {
+      ctx.fillStyle = '#FFB020';
+      ctx.beginPath(); ctx.moveTo(-16, 1); ctx.lineTo(-24 - Math.random() * 6, 4); ctx.lineTo(-16, 7); ctx.closePath(); ctx.fill();
+    }
+    // rider
+    ctx.save(); ctx.translate(-2, -7); ctx.scale(0.42, 0.42); drawSkin(); ctx.restore();
+  }
+
   function drawPlayer(){
     ctx.save();
-    const sq = p.squash, cx = PX + S / 2;
-    ctx.translate(cx, p.y + S - (S / 2) * sq);
-    ctx.scale(1 + (1 - sq) * 0.6, sq);
+    const cx = PX + p.w / 2;
+    if (mode === 'ship') {
+      ctx.translate(cx, p.y + p.h / 2); ctx.rotate(p.ang); drawShip();
+      ctx.restore(); return;
+    }
+    const sq = p.squash, k = p.w / S;
+    // squash towards the surface the player stands on
+    if (p.grav > 0) ctx.translate(cx, p.y + p.h - (p.h / 2) * sq);
+    else ctx.translate(cx, p.y + (p.h / 2) * sq);
+    ctx.scale((1 + (1 - sq) * 0.6) * k, sq * k);
+    if (p.grav < 0 && mode !== 'ball') ctx.scale(1, -1); // upside down on the ceiling
     ctx.rotate(p.ang);
-    if (skin === 'ball') { drawBall(); ctx.restore(); return; }
+    drawSkin();
+    ctx.restore();
+  }
+
+  function drawCubeBody(){
     ctx.fillStyle = C['cube-dark']; rr(-15, -15, 30, 30, 5); ctx.fill();
     ctx.fillStyle = C.cube; rr(-12, -12, 24, 24, 3); ctx.fill();
     // single eye
@@ -597,6 +787,16 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
     }
     // little cheek notch
     ctx.fillStyle = C['cube-dark']; ctx.fillRect(-9, 6, 6, 3);
+  }
+
+  function drawPortal(o){
+    const top = ceilY() - 6, h = groundY + 4 - top;
+    const col = o.exit ? C.ink : MODE_INFO[o.mode].color;
+    ctx.save();
+    ctx.globalAlpha = 0.18; ctx.fillStyle = col; rr(o.x, top, o.w, h, 9); ctx.fill();
+    ctx.globalAlpha = 1; ctx.strokeStyle = col; ctx.lineWidth = 4; rr(o.x, top, o.w, h, 9); ctx.stroke();
+    ctx.globalAlpha = 0.55 + 0.45 * Math.sin(performance.now() / 110);
+    ctx.lineWidth = 2; rr(o.x + 6, top + 8, o.w - 12, h - 16, 4); ctx.stroke();
     ctx.restore();
   }
 
@@ -627,6 +827,7 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
     let sx = 0, sy = 0;
     if (shake > 0) { const m = 7 * (shake / 0.3); sx = (Math.random() - 0.5) * m; sy = (Math.random() - 0.5) * m; }
     ctx.setTransform(k, 0, 0, k, sx * k, sy * k);
+    if (mode === 'mirror') { ctx.translate(worldW, 0); ctx.scale(-1, 1); }
 
     // background squares
     ctx.strokeStyle = C.faint; ctx.lineWidth = 2;
@@ -646,14 +847,24 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
       ctx.fillRect(x + 48, groundY + 7, 3, 2);
     }
 
+    // ceiling (gravity, ball and ship modes, and while hanging obstacles are still on screen)
+    if (state !== 'ready' && (ceilOn() || obs.some(o => o.side === 'ceil'))) {
+      ctx.fillStyle = C.ink; ctx.fillRect(0, ceilY() - 2, worldW, 2);
+    }
+
     // obstacles
     for (const o of obs) {
       if (o.type === 'spike') {
         ctx.fillStyle = C.ink;
         for (let i = 0; i < o.n; i++) {
           const x = o.x + i * 24;
-          ctx.beginPath(); ctx.moveTo(x, o.y + o.h); ctx.lineTo(x + 12, o.y); ctx.lineTo(x + 24, o.y + o.h); ctx.closePath(); ctx.fill();
+          ctx.beginPath();
+          if (o.side === 'ceil') { ctx.moveTo(x, o.y); ctx.lineTo(x + 12, o.y + o.h); ctx.lineTo(x + 24, o.y); }
+          else { ctx.moveTo(x, o.y + o.h); ctx.lineTo(x + 12, o.y); ctx.lineTo(x + 24, o.y + o.h); }
+          ctx.closePath(); ctx.fill();
         }
+      } else if (o.type === 'portal') {
+        drawPortal(o);
       } else if (o.type === 'block') {
         ctx.fillStyle = C.ink; ctx.fillRect(o.x, o.y, o.w, o.h);
         ctx.strokeStyle = C.sky; ctx.lineWidth = 2; ctx.strokeRect(o.x + 5, o.y + 5, o.w - 10, o.h - 10);
@@ -669,6 +880,23 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
     ctx.globalAlpha = 1;
 
     if (p.alive) drawPlayer();
+
+    ctx.setTransform(k, 0, 0, k, sx * k, sy * k); // HUD is never mirrored
+
+    // mode timer bar and banner
+    if (mode !== 'normal' && state !== 'ready') {
+      const col = MODE_INFO[mode].color, bw = 120, bx = worldW / 2 - bw / 2;
+      ctx.strokeStyle = col; ctx.lineWidth = 2; rr(bx, 27, bw, 10, 4); ctx.stroke();
+      const frac = Math.max(0, modeT / MODE_SECONDS);
+      if (frac > 0) { ctx.fillStyle = col; rr(bx + 2, 29, (bw - 4) * frac, 6, 2); ctx.fill(); }
+    }
+    if (bannerT > 0 && state === 'running') {
+      ctx.globalAlpha = Math.min(1, bannerT / 0.4);
+      const by = groundY - CEIL / 2 - 10;
+      text(bannerText, worldW / 2, by, 22, 'center', bannerColor);
+      if (bannerHint) text(bannerHint, worldW / 2, by + 24, 11, 'center', C.ink);
+      ctx.globalAlpha = 1;
+    }
 
     // HUD: high score in grey, current score in ink, top right (blinks at every 100)
     const hudY = 34, hudSize = 16;
