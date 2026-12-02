@@ -13,7 +13,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Silkscreen&display=swap" rel="stylesheet">
 <style>
 :root{
-  --sky:#E4EBF1; --ink:#2E3B47; --faint:#C9D4DE; --muted:#7D8A96; --cube:#FF3D7F; --cube-dark:#C2185B; --eye:#FFFFFF; --pupil:#1A2630;
+  --sky:#E4EBF1; --ink:#2E3B47; --faint:#C9D4DE; --muted:#66737F; --cube:#E0306E; --cube-dark:#B0124D; --eye:#FFFFFF; --pupil:#1A2630;
   color-scheme: light;
   box-sizing: border-box;
   padding-top: env(safe-area-inset-top, 0px);
@@ -21,12 +21,12 @@
 }
 @media (prefers-color-scheme: dark){
   :root:not([data-theme="light"]){
-    --sky:#121C25; --ink:#C9D5E0; --faint:#22313E; --muted:#6E7F8E; --cube:#FF4F8B; --cube-dark:#B0124D; --eye:#FFFFFF; --pupil:#121C25;
+    --sky:#121C25; --ink:#C9D5E0; --faint:#22313E; --muted:#8696A4; --cube:#FF4F8B; --cube-dark:#B0124D; --eye:#FFFFFF; --pupil:#121C25;
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"]{
-  --sky:#121C25; --ink:#C9D5E0; --faint:#22313E; --muted:#6E7F8E; --cube:#FF4F8B; --cube-dark:#B0124D; --eye:#FFFFFF; --pupil:#121C25;
+  --sky:#121C25; --ink:#C9D5E0; --faint:#22313E; --muted:#8696A4; --cube:#FF4F8B; --cube-dark:#B0124D; --eye:#FFFFFF; --pupil:#121C25;
   color-scheme: dark;
 }
 html{ height:100%; scroll-padding-top: env(safe-area-inset-top, 0px); background:var(--sky); }
@@ -37,55 +37,145 @@ body{
   padding-right: env(safe-area-inset-right, 0px);
   -webkit-user-select:none; user-select:none; -webkit-touch-callout:none;
   -webkit-tap-highlight-color:transparent; overscroll-behavior:none;
+  font-family: Silkscreen, "Courier New", monospace;
 }
 #game{ display:block; width:100%; height:100%; touch-action:none; }
-#mute{
-  position:absolute; top:12px; left:calc(12px + env(safe-area-inset-left, 0px));
-  width:38px; height:38px; padding:0; border:2px solid var(--ink); border-radius:8px;
-  background:transparent; color:var(--ink); cursor:pointer; opacity:.7;
-  display:flex; align-items:center; justify-content:center; touch-action:manipulation;
-}
-#mute:focus-visible{ outline:3px solid var(--cube); outline-offset:2px; }
-#mute svg{ width:20px; height:20px; }
-#mute .off{ display:none; }
-#mute[aria-pressed="true"] .on{ display:none; }
-#mute[aria-pressed="true"] .off{ display:block; }
-#skins{
-  position:absolute; top:12px; left:calc(12px + 38px + 10px + env(safe-area-inset-left, 0px));
-  display:flex; gap:6px;
-}
-#skins[hidden]{ display:none; }
-#skins button{
-  width:38px; height:38px; padding:0; border:2px solid var(--ink); border-radius:8px;
-  background:transparent; cursor:pointer; opacity:.55; touch-action:manipulation;
+
+.icon-btn{
+  position:absolute; top:12px; width:38px; height:38px; padding:0;
+  border:2px solid var(--ink); border-radius:8px; background:transparent; color:var(--ink);
+  cursor:pointer; opacity:.75; touch-action:manipulation;
   display:flex; align-items:center; justify-content:center;
 }
-#skins button[aria-pressed="true"]{ opacity:1; border-color:var(--cube); border-width:3px; }
-#skins button:focus-visible{ outline:3px solid var(--cube); outline-offset:2px; }
-#skins svg{ width:24px; height:24px; }
+.icon-btn[hidden]{ display:none; }
+.icon-btn svg{ width:22px; height:22px; }
+#settingsBtn{ left:calc(12px + env(safe-area-inset-left, 0px)); }
+#boardBtn{ left:calc(60px + env(safe-area-inset-left, 0px)); }
+button:focus-visible, input:focus-visible{ outline:3px solid var(--cube); outline-offset:2px; }
+
+.overlay{
+  position:fixed; inset:0; z-index:10; box-sizing:border-box;
+  display:flex; align-items:center; justify-content:center;
+  padding:16px; background:rgba(14,21,28,.5);
+}
+.overlay[hidden]{ display:none; }
+#nameModal{ z-index:11; }
+.panel{
+  width:100%; max-width:340px; max-height:100%; overflow-y:auto; box-sizing:border-box;
+  background:var(--sky); color:var(--ink);
+  border:3px solid var(--ink); border-radius:10px; box-shadow:5px 5px 0 var(--ink);
+  padding:18px; margin:0;
+}
+.panel h2{ margin:0 0 12px; font-size:22px; font-weight:400; line-height:1.1; }
+.panel p{ margin:0 0 14px; font-size:12px; line-height:1.6; color:var(--muted); }
+.rows{ margin-bottom:16px; }
+.row{
+  display:flex; align-items:center; justify-content:space-between; gap:12px;
+  padding:12px 0; font-size:13px;
+}
+.row + .row{ border-top:2px solid var(--faint); }
+.row.col{ flex-direction:column; align-items:stretch; gap:8px; }
+.row-head{ display:flex; justify-content:space-between; align-items:baseline; }
+.sub{ display:block; color:var(--muted); font-size:11px; margin-top:4px; max-width:150px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); cursor:pointer; }
+
+.btn{
+  font:inherit; font-size:13px; color:var(--ink); background:transparent;
+  border:2px solid var(--ink); border-radius:8px; padding:9px 14px; cursor:pointer;
+  touch-action:manipulation; display:inline-flex; align-items:center; justify-content:center; gap:8px;
+}
+.btn.primary{ background:var(--cube); border-color:var(--cube-dark); color:#fff; }
+.btn:disabled{ opacity:.4; cursor:default; }
+.btn[hidden]{ display:none; }
+.btn svg{ width:20px; height:20px; flex:none; }
+.actions{ display:flex; gap:10px; justify-content:flex-end; }
+.actions .wide{ flex:1; }
+
+#nameInput{
+  width:100%; box-sizing:border-box; margin:0 0 16px;
+  font:inherit; font-size:16px; color:var(--ink); background:transparent;
+  border:2px solid var(--ink); border-radius:8px; padding:10px 12px;
+  -webkit-user-select:text; user-select:text;
+}
+#nameInput::placeholder{ color:var(--muted); }
+
+.board{ list-style:none; margin:0 0 16px; padding:0; font-size:13px; }
+.board li{ display:grid; grid-template-columns:2.4em 1fr auto; gap:8px; padding:8px 0; }
+.board li + li{ border-top:2px solid var(--faint); }
+.board li.me{ color:var(--cube); }
+.board .n{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.board .r{ color:var(--muted); }
+.board li.me .r{ color:inherit; }
 </style>
 </head>
 <body>
 <canvas id="game" aria-label="Cube Run game. Tap or press space to jump."></canvas>
-<button id="mute" type="button" aria-label="Mute sound" aria-pressed="false">
-  <svg class="on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>
-  <svg class="off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M17 9l5 6M22 9l-5 6"/></svg>
+
+<button id="settingsBtn" class="icon-btn" type="button" aria-label="Settings">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
 </button>
-<div id="skins" role="group" aria-label="Choose skin">
-  <button type="button" data-skin="cube" aria-label="Cube skin" aria-pressed="true">
-    <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3" fill="#C2185B"/><rect x="5" y="5" width="14" height="14" rx="2" fill="#FF3D7F"/><circle cx="13" cy="11" r="4" fill="#fff"/><circle cx="14.4" cy="11" r="2" fill="#1A2630"/></svg>
-  </button>
-  <button type="button" data-skin="ball" aria-label="Football skin" aria-pressed="false">
-    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5" fill="#fff" stroke="#1F2A33" stroke-width="1.3"/><g stroke="#1F2A33" stroke-width="1.1"><line x1="12" y1="8.5" x2="12" y2="5"/><line x1="15.3" y1="10.9" x2="18.7" y2="9.8"/><line x1="14.1" y1="14.8" x2="16.1" y2="17.7"/><line x1="9.9" y1="14.8" x2="7.9" y2="17.7"/><line x1="8.7" y1="10.9" x2="5.3" y2="9.8"/></g><polygon points="12,8.5 15.3,10.9 14.1,14.8 9.9,14.8 8.7,10.9" fill="#1F2A33"/></svg>
-  </button>
+<button id="boardBtn" class="icon-btn" type="button" aria-label="Leaderboard">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4"/><path d="M12 13v4M8.5 20h7M10 17h4"/></svg>
+</button>
+
+<div class="overlay" id="settingsModal" hidden role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+  <div class="panel">
+    <h2 id="settingsTitle">Settings</h2>
+    <div class="rows">
+      <div class="row col">
+        <div class="row-head"><label for="volume">Volume</label><span id="volVal">70%</span></div>
+        <input type="range" id="volume" min="0" max="100" step="5" value="70">
+      </div>
+      <div class="row">
+        <span>Skin</span>
+        <button type="button" class="btn" id="skinBtn"><span id="skinIcon" aria-hidden="true"></span><span id="skinName">Cube</span></button>
+      </div>
+      <div class="row">
+        <span>Nickname<span class="sub" id="nickVal"></span></span>
+        <button type="button" class="btn" id="nickBtn">Change</button>
+      </div>
+    </div>
+    <div class="actions"><button type="button" class="btn primary wide" id="settingsDone">Done</button></div>
+  </div>
 </div>
+
+<div class="overlay" id="boardModal" hidden role="dialog" aria-modal="true" aria-labelledby="boardTitle">
+  <div class="panel">
+    <h2 id="boardTitle">Leaderboard</h2>
+    <p id="boardStatus" aria-live="polite"></p>
+    <ol class="board" id="boardList"></ol>
+    <div class="actions"><button type="button" class="btn primary wide" id="boardDone">Close</button></div>
+  </div>
+</div>
+
+<div class="overlay" id="nameModal" hidden role="dialog" aria-modal="true" aria-labelledby="nameTitle">
+  <form class="panel" id="nameForm" novalidate>
+    <h2 id="nameTitle">Pick a nickname</h2>
+    <p id="nameHint">It's shown next to your score on the leaderboard.</p>
+    <input id="nameInput" type="text" maxlength="16" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done" placeholder="Nickname" aria-label="Nickname">
+    <div class="actions">
+      <button type="button" class="btn" id="nameCancel">Cancel</button>
+      <button type="submit" class="btn primary" id="nameSave" disabled>Save</button>
+    </div>
+  </form>
+</div>
+
 <script>
 (() => {
-  const canvas = document.getElementById('game');
+  // ===== Online leaderboard (Supabase) =====
+  // Project URL and publishable (anon) key. Leave empty to play offline.
+  const ONLINE_URL = '';
+  const ONLINE_KEY = '';
+  const online = !!(ONLINE_URL && ONLINE_KEY);
+
+  const $ = id => document.getElementById(id);
+  const canvas = $('game');
   const ctx = canvas.getContext('2d');
-  const muteBtn = document.getElementById('mute');
   const FONT = 'Silkscreen, "Courier New", monospace';
   const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+
+  function lsGet(k){ try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function lsSet(k, v){ try { localStorage.setItem(k, v); } catch (e) {} }
 
   // ---------- colours from CSS tokens ----------
   const C = {};
@@ -132,41 +222,73 @@ body{
   let score = 0, best = 0, speed = 320, elapsed = 0, dist = 0;
   let held = false, nextGap = 300, sinceSpawn = 0;
   let newBest = false, shake = 0, deadT = 0, flashT = 0, lastMilestone = 0, blinkT = 2.5;
+  let rankText = '', runId = 0;
   let obs = [], parts = [], bgSq = [];
   const p = { y: 0, vy: 0, ang: 0, grounded: true, holdT: 0, coyote: 0, buffer: 0, alive: true, squash: 1 };
 
-  try { best = parseInt(localStorage.getItem('cuberun-best'), 10) || 0; } catch (e) {}
+  best = parseInt(lsGet('cuberun-best'), 10) || 0;
 
-  // ---------- skins ----------
-  let skin = 'cube';
-  try { if (localStorage.getItem('cuberun-skin') === 'ball') skin = 'ball'; } catch (e) {}
-  const skinBar = document.getElementById('skins');
-  const skinBtns = skinBar.querySelectorAll('button');
-  function syncSkin(){
-    skinBtns.forEach(b => b.setAttribute('aria-pressed', b.dataset.skin === skin ? 'true' : 'false'));
+  // ---------- player identity ----------
+  function uuid(){
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    const b = new Uint8Array(16);
+    crypto.getRandomValues(b);
+    b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128;
+    const h = Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
+    return h.slice(0, 8) + '-' + h.slice(8, 12) + '-' + h.slice(12, 16) + '-' + h.slice(16, 20) + '-' + h.slice(20);
   }
-  syncSkin();
-  skinBtns.forEach(b => b.addEventListener('click', e => {
-    e.stopPropagation();
-    skin = b.dataset.skin; syncSkin(); p.ang = 0;
-    try { localStorage.setItem('cuberun-skin', skin); } catch (err) {}
-    b.blur();
-  }));
+  let playerId = lsGet('cuberun-player');
+  if (!playerId) { playerId = uuid(); lsSet('cuberun-player', playerId); }
+  let nick = (lsGet('cuberun-nick') || '').trim();
+
+  // ---------- online scores ----------
+  async function api(path, body){
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 8000);
+    try {
+      const res = await fetch(ONLINE_URL.replace(/\/+$/, '') + '/rest/v1/' + path, {
+        method: body ? 'POST' : 'GET',
+        headers: { apikey: ONLINE_KEY, 'Content-Type': 'application/json' },
+        body: body ? JSON.stringify(body) : undefined,
+        signal: ctl.signal
+      });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return await res.json();
+    } finally { clearTimeout(t); }
+  }
+  async function submitScore(s){
+    if (!online || !nick || !(s > 0)) return null;
+    const r = await api('rpc/submit_score', { p_player: playerId, p_name: nick, p_score: s });
+    lsSet('cuberun-synced', s + '|' + nick);
+    return typeof r === 'number' ? r : null;
+  }
+  function loadTop(){
+    return api('scores?select=player_id,name,score&order=score.desc,updated_at.asc&limit=10');
+  }
+  function syncBest(){
+    if (!online || !nick || best <= 0) return;
+    if (lsGet('cuberun-synced') === best + '|' + nick) return;
+    submitScore(best).catch(() => {});
+  }
 
   // ---------- audio ----------
-  let actx = null, muted = false;
-  try { muted = localStorage.getItem('cuberun-muted') === '1'; } catch (e) {}
-  function syncMute(){
-    muteBtn.setAttribute('aria-pressed', muted ? 'true' : 'false');
-    muteBtn.setAttribute('aria-label', muted ? 'Turn sound on' : 'Mute sound');
-  }
-  syncMute();
+  let volume = parseInt(lsGet('cuberun-volume'), 10);
+  if (isNaN(volume)) volume = lsGet('cuberun-muted') === '1' ? 0 : 70;
+  let actx = null, master = null;
+  const gainFor = v => (v / 100) * 1.4;
   function ensureAudio(){
-    if (!actx) { try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} }
+    if (!actx) {
+      try {
+        actx = new (window.AudioContext || window.webkitAudioContext)();
+        master = actx.createGain();
+        master.gain.value = gainFor(volume);
+        master.connect(actx.destination);
+      } catch (e) { actx = null; master = null; }
+    }
     if (actx && actx.state === 'suspended') actx.resume();
   }
   function blip(f1, f2, dur, type, vol){
-    if (muted || !actx) return;
+    if (!actx || !master || volume <= 0) return;
     const t = actx.currentTime;
     const o = actx.createOscillator(), g = actx.createGain();
     o.type = type || 'square';
@@ -174,16 +296,22 @@ body{
     o.frequency.exponentialRampToValueAtTime(Math.max(20, f2), t + dur);
     g.gain.setValueAtTime(vol || 0.05, t);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g); g.connect(actx.destination);
+    o.connect(g); g.connect(master);
     o.start(t); o.stop(t + dur + 0.03);
   }
-  muteBtn.addEventListener('click', e => {
-    e.stopPropagation();
-    muted = !muted; syncMute();
-    try { localStorage.setItem('cuberun-muted', muted ? '1' : '0'); } catch (err) {}
-    if (!muted) { ensureAudio(); blip(660, 990, 0.08); }
-    muteBtn.blur();
-  });
+
+  // ---------- skins ----------
+  const SKINS = [
+    { id: 'cube', name: 'Cube', icon: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3" fill="#B0124D"/><rect x="5" y="5" width="14" height="14" rx="2" fill="#FF3D7F"/><circle cx="13" cy="11" r="4" fill="#fff"/><circle cx="14.4" cy="11" r="2" fill="#1A2630"/></svg>' },
+    { id: 'ball', name: 'Football', icon: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5" fill="#fff" stroke="#1F2A33" stroke-width="1.3"/><g stroke="#1F2A33" stroke-width="1.1"><line x1="12" y1="8.5" x2="12" y2="5"/><line x1="15.3" y1="10.9" x2="18.7" y2="9.8"/><line x1="14.1" y1="14.8" x2="16.1" y2="17.7"/><line x1="9.9" y1="14.8" x2="7.9" y2="17.7"/><line x1="8.7" y1="10.9" x2="5.3" y2="9.8"/></g><polygon points="12,8.5 15.3,10.9 14.1,14.8 9.9,14.8 8.7,10.9" fill="#1F2A33"/></svg>' }
+  ];
+  let skin = lsGet('cuberun-skin') === 'ball' ? 'ball' : 'cube';
+  function syncSkin(){
+    const s = SKINS.find(x => x.id === skin);
+    $('skinIcon').innerHTML = s.icon;
+    $('skinName').textContent = s.name;
+    $('skinBtn').setAttribute('aria-label', 'Skin: ' + s.name + '. Tap to change');
+  }
 
   // ---------- background squares ----------
   function seedBg(){
@@ -202,7 +330,7 @@ body{
     p.y = groundY - S; p.vy = 0; p.ang = 0; p.grounded = true; p.holdT = 0;
     p.coyote = 0; p.buffer = 0; p.alive = true; p.squash = 1;
   }
-  function start(){ reset(); state = 'running'; blip(440, 880, 0.12); }
+  function start(){ reset(); runId++; rankText = ''; state = 'running'; blip(440, 880, 0.12); }
 
   function jump(){
     p.vy = JV; p.grounded = false; p.coyote = 0; p.holdT = HOLD_T; p.buffer = 0; p.squash = 1.12;
@@ -228,7 +356,16 @@ body{
     }
     blip(260, 50, 0.4, 'sawtooth', 0.07);
     newBest = score > best;
-    if (newBest) { best = score; try { localStorage.setItem('cuberun-best', String(best)); } catch (e) {} }
+    if (newBest) {
+      best = score; lsSet('cuberun-best', String(best));
+      if (online && nick) {
+        const id = runId;
+        rankText = 'Saving score...';
+        submitScore(score)
+          .then(r => { if (id === runId) rankText = r ? '#' + r + ' on the leaderboard' : ''; })
+          .catch(() => { if (id === runId) rankText = 'Offline. Saved on this device'; });
+      }
+    }
   }
 
   // ---------- obstacles ----------
@@ -397,7 +534,7 @@ body{
     ctx.beginPath(); ctx.arc(0, 0, R - 0.6, 0, Math.PI * 2); ctx.strokeStyle = dark; ctx.lineWidth = 1.2; ctx.stroke();
   }
 
-  function drawCube(){
+  function drawPlayer(){
     ctx.save();
     const sq = p.squash, cx = PX + S / 2;
     ctx.translate(cx, p.y + S - (S / 2) * sq);
@@ -486,7 +623,7 @@ body{
     }
     ctx.globalAlpha = 1;
 
-    if (p.alive) drawCube();
+    if (p.alive) drawPlayer();
 
     // HUD: high score in grey, current score in ink, top right (blinks at every 100)
     const hudY = 34, hudSize = 16;
@@ -511,8 +648,10 @@ body{
     } else if (state === 'dead') {
       text('Game over', worldW / 2, cy, 28);
       text('Score ' + pad(score) + '   Best ' + pad(best), worldW / 2, cy + 32, 12, 'center', C.muted);
-      if (newBest) text('New best!', worldW / 2, cy + 52, 12, 'center', C.cube);
-      if (deadT > 0.45) text(coarse ? 'Tap to play again' : 'Press space to play again', worldW / 2, cy + 78, 12);
+      let y = cy + 52;
+      if (newBest) { text('New best!', worldW / 2, y, 12, 'center', C.cube); y += 18; }
+      if (rankText) { text(rankText, worldW / 2, y, 11, 'center', C.muted); y += 18; }
+      if (deadT > 0.45) text(coarse ? 'Tap to play again' : 'Press space to play again', worldW / 2, Math.max(y + 8, cy + 78), 12);
     } else if (state === 'paused') {
       text('Paused', worldW / 2, cy, 28);
       text(coarse ? 'Tap to continue' : 'Press space to continue', worldW / 2, cy + 36, 12);
@@ -522,6 +661,7 @@ body{
   // ---------- main loop ----------
   let last = null, acc = 0;
   const STEP = 1 / 120;
+  const boardBtn = $('boardBtn');
   function frame(t){
     requestAnimationFrame(frame);
     if (last === null) last = t;
@@ -531,10 +671,129 @@ body{
       while (acc >= STEP) { step(STEP); acc -= STEP; if (state !== 'running') { acc = 0; break; } }
     }
     updateFx(dt);
-    const hideSkins = state === 'running';
-    if (skinBar.hidden !== hideSkins) skinBar.hidden = hideSkins;
+    const hideBoard = state === 'running';
+    if (boardBtn.hidden !== hideBoard) boardBtn.hidden = hideBoard;
     draw();
   }
+
+  // ---------- modal windows ----------
+  const settingsModal = $('settingsModal'), boardModal = $('boardModal'), nameModal = $('nameModal');
+  const modalsTopFirst = [nameModal, boardModal, settingsModal];
+  const anyModal = () => modalsTopFirst.some(m => !m.hidden);
+  const returnFocus = new Map();
+  let nameFirst = false;
+
+  function openModal(m, focusEl){
+    if (state === 'running') { state = 'paused'; }
+    release();
+    returnFocus.set(m, document.activeElement);
+    m.hidden = false;
+    const el = focusEl || m.querySelector('button, input');
+    if (el) el.focus();
+  }
+  function closeModal(m){
+    m.hidden = true;
+    const r = returnFocus.get(m);
+    if (r && r !== document.body && document.body.contains(r) && r.offsetParent !== null) r.focus();
+    else if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    last = null;
+  }
+  function canClose(m){ return !(m === nameModal && nameFirst); }
+  modalsTopFirst.forEach(m => m.addEventListener('pointerdown', e => {
+    if (e.target === m && canClose(m)) closeModal(m);
+  }));
+
+  // settings
+  const volIn = $('volume'), volVal = $('volVal');
+  function syncVol(){
+    volIn.value = volume;
+    volVal.textContent = volume + '%';
+    volIn.setAttribute('aria-valuetext', volume + ' percent');
+  }
+  volIn.addEventListener('input', () => {
+    volume = parseInt(volIn.value, 10) || 0;
+    ensureAudio();
+    if (master) master.gain.value = gainFor(volume);
+    syncVol();
+    lsSet('cuberun-volume', String(volume));
+  });
+  volIn.addEventListener('change', () => blip(660, 990, 0.08));
+
+  $('skinBtn').addEventListener('click', () => {
+    const i = SKINS.findIndex(x => x.id === skin);
+    skin = SKINS[(i + 1) % SKINS.length].id;
+    p.ang = 0;
+    lsSet('cuberun-skin', skin);
+    syncSkin();
+  });
+
+  function openSettings(){
+    syncVol(); syncSkin();
+    $('nickVal').textContent = nick || 'Not set';
+    openModal(settingsModal, $('settingsDone'));
+  }
+  $('settingsBtn').addEventListener('click', e => { e.currentTarget.blur(); ensureAudio(); openSettings(); });
+  $('settingsDone').addEventListener('click', () => closeModal(settingsModal));
+  $('nickBtn').addEventListener('click', () => openName(false));
+
+  // nickname
+  const nameInput = $('nameInput'), nameSave = $('nameSave');
+  const cleanName = s => s.replace(/\s+/g, ' ').trim().slice(0, 16);
+  function validateName(){ nameSave.disabled = !cleanName(nameInput.value); }
+  function openName(first){
+    nameFirst = first;
+    $('nameTitle').textContent = first ? 'Pick a nickname' : 'Change nickname';
+    $('nameHint').textContent = first
+      ? "It's shown next to your score on the leaderboard. You can change it later in Settings."
+      : 'The leaderboard will show your new name.';
+    $('nameCancel').hidden = first;
+    nameInput.value = first ? '' : nick;
+    validateName();
+    openModal(nameModal, nameInput);
+  }
+  nameInput.addEventListener('input', validateName);
+  $('nameForm').addEventListener('submit', e => {
+    e.preventDefault();
+    const n = cleanName(nameInput.value);
+    if (!n) return;
+    nick = n;
+    lsSet('cuberun-nick', nick);
+    $('nickVal').textContent = nick;
+    nameFirst = false;
+    nameInput.blur();
+    closeModal(nameModal);
+    syncBest();
+  });
+  $('nameCancel').addEventListener('click', () => closeModal(nameModal));
+
+  // leaderboard
+  async function openBoard(){
+    const status = $('boardStatus'), list = $('boardList');
+    list.textContent = '';
+    openModal(boardModal, $('boardDone'));
+    if (!online) {
+      status.textContent = "The online leaderboard isn't connected yet. Your best on this device: " + pad(best);
+      return;
+    }
+    status.textContent = 'Loading scores...';
+    try {
+      const rows = await loadTop();
+      if (!rows.length) { status.textContent = 'No scores yet. Play a round to be first.'; return; }
+      rows.forEach((r, i) => {
+        const li = document.createElement('li');
+        if (r.player_id === playerId) li.className = 'me';
+        [['r', String(i + 1)], ['n', r.name], ['s', pad(r.score)]].forEach(([cls, t]) => {
+          const s = document.createElement('span'); s.className = cls; s.textContent = t; li.appendChild(s);
+        });
+        list.appendChild(li);
+      });
+      status.textContent = 'Your best: ' + pad(best);
+    } catch (e) {
+      status.textContent = "Couldn't load scores. Check your connection and try again.";
+    }
+  }
+  boardBtn.addEventListener('click', e => { e.currentTarget.blur(); openBoard(); });
+  $('boardDone').addEventListener('click', () => closeModal(boardModal));
 
   // ---------- input ----------
   function primary(){
@@ -548,6 +807,7 @@ body{
   let downY = null, dropped = false;
   canvas.addEventListener('pointerdown', e => {
     e.preventDefault();
+    if (anyModal()) return;
     downY = e.clientY; dropped = false;
     try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
     primary();
@@ -563,6 +823,13 @@ body{
   canvas.addEventListener('contextmenu', e => e.preventDefault());
 
   window.addEventListener('keydown', e => {
+    if (anyModal()) {
+      if (e.key === 'Escape') {
+        const top = modalsTopFirst.find(m => !m.hidden);
+        if (top && canClose(top)) closeModal(top);
+      }
+      return;
+    }
     const k = e.code;
     if (k === 'Space' || k === 'ArrowUp' || k === 'KeyW') {
       e.preventDefault(); if (e.repeat) return; primary();
@@ -585,9 +852,13 @@ body{
   window.addEventListener('resize', resize);
   window.addEventListener('orientationchange', () => setTimeout(resize, 150));
 
+  // ---------- start ----------
+  syncVol();
+  syncSkin();
   resize();
   reset();
   requestAnimationFrame(frame);
+  if (!nick) openName(true); else syncBest();
 })();
 </script>
 </body>
