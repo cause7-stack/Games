@@ -208,7 +208,7 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
     const d = groundY - oldGround;
     if (d) {
       p.y += d;
-      obs.forEach(o => { o.y += d; if (o.cy !== undefined) o.cy += d; });
+      obs.forEach(o => { o.y += d; if (o.cy !== undefined) o.cy += d; if (o.base !== undefined) o.base += d; });
       parts.forEach(q => q.y += d);
     }
   }
@@ -226,7 +226,8 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
   let obs = [], parts = [], bgSq = [];
   const p = { y: 0, vy: 0, ang: 0, grounded: true, holdT: 0, coyote: 0, buffer: 0, alive: true, squash: 1 };
 
-  best = parseInt(lsGet('cuberun-best'), 10) || 0;
+  // Scores from the easier first version are kept under the old keys and no longer used.
+  best = parseInt(lsGet('cuberun-best2'), 10) || 0;
 
   // ---------- player identity ----------
   function uuid(){
@@ -259,7 +260,7 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
   async function submitScore(s){
     if (!online || !nick || !(s > 0)) return null;
     const r = await api('rpc/submit_score', { p_player: playerId, p_name: nick, p_score: s });
-    lsSet('cuberun-synced', s + '|' + nick);
+    lsSet('cuberun-synced2', s + '|' + nick);
     return typeof r === 'number' ? r : null;
   }
   function loadTop(){
@@ -267,7 +268,7 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
   }
   function syncBest(){
     if (!online || !nick || best <= 0) return;
-    if (lsGet('cuberun-synced') === best + '|' + nick) return;
+    if (lsGet('cuberun-synced2') === best + '|' + nick) return;
     submitScore(best).catch(() => {});
   }
 
@@ -325,7 +326,7 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
 
   // ---------- game flow ----------
   function reset(){
-    score = 0; dist = 0; elapsed = 0; speed = 320; lastMilestone = 0;
+    score = 0; dist = 0; elapsed = 0; speed = speedAt(0); lastMilestone = 0;
     obs = []; parts = []; sinceSpawn = 0; nextGap = worldW * 0.6;
     p.y = groundY - S; p.vy = 0; p.ang = 0; p.grounded = true; p.holdT = 0;
     p.coyote = 0; p.buffer = 0; p.alive = true; p.squash = 1;
@@ -357,7 +358,7 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
     blip(260, 50, 0.4, 'sawtooth', 0.07);
     newBest = score > best;
     if (newBest) {
-      best = score; lsSet('cuberun-best', String(best));
+      best = score; lsSet('cuberun-best2', String(best));
       if (online && nick) {
         const id = runId;
         rankText = 'Saving score...';
@@ -372,21 +373,36 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
   function addSpikes(x, n){ obs.push({ type: 'spike', x, y: groundY - 26, w: 24 * n, h: 26, n }); return 24 * n; }
   function addBlock(x, w, h){ obs.push({ type: 'block', x, y: groundY - h, w, h }); return w; }
   function addSaw(x, cy){ const r = 14; obs.push({ type: 'saw', x, y: cy - r, w: r * 2, h: r * 2, r, cy, spin: 0 }); return r * 2; }
+  // A saw that bobs between ground level (jump over it) and head height (stay down).
+  function addMovingSaw(x){
+    const r = 14, base = groundY - 33, amp = 19, phase = Math.random() * Math.PI * 2, freq = 3.2 + Math.random() * 0.8;
+    const cy = base + Math.sin(phase) * amp;
+    obs.push({ type: 'saw', x, y: cy - r, w: r * 2, h: r * 2, r, cy, spin: 0, base, amp, phase, freq, t: 0 });
+    return r * 2;
+  }
+
+  // Speed: quick rise in the first minute, then keeps creeping up with no plateau.
+  function speedAt(t){ return Math.min(1200, 360 + 400 * (1 - Math.exp(-t / 40)) + 2.5 * t); }
 
   function spawn(){
-    const d = Math.min(1, elapsed / 60);
+    const d = Math.min(1, elapsed / 75);     // how far through the obstacle unlocks
+    const tight = Math.min(1, elapsed / 90); // how far the gaps have shrunk
     const x = worldW + 30;
-    const opts = [['s1', 3], ['s2', 2.2], ['block', 1.4]];
-    if (d > 0.15) opts.push(['pillar', 1.2]);
-    if (d > 0.2)  opts.push(['sawLow', 1]);
-    if (d > 0.25) opts.push(['s3', 1.4]);
-    if (d > 0.3)  opts.push(['sawMid', 1.3]);
-    if (d > 0.35) opts.push(['blockSpikes', 1.2]);
+    const opts = [['s1', 3 - 1.5 * d], ['s2', 2.2], ['block', 1.2]];
+    if (d > 0.1)  opts.push(['pillar', 1.2]);
+    if (d > 0.15) opts.push(['sawLow', 1]);
+    if (d > 0.2)  opts.push(['s3', 1.4]);
+    if (d > 0.25) opts.push(['sawMid', 1.3]);
+    if (d > 0.3)  opts.push(['moving', 1 + d], ['blockSpikes', 1.2]);
+    if (d > 0.35) opts.push(['doubleSpike', 1.2]);
+    if (d > 0.4)  opts.push(['spikeSaw', 1.2]);
     if (d > 0.45) opts.push(['stairs', 1]);
+    if (d > 0.5)  opts.push(['blockRun', 1]);
+    if (d > 0.6)  opts.push(['sawPair', 1]);
     let total = opts.reduce((a, o) => a + o[1], 0), r = Math.random() * total, pick = opts[0][0];
     for (const o of opts) { if ((r -= o[1]) <= 0) { pick = o[0]; break; } }
 
-    let w = 0;
+    let w = 0, x2;
     switch (pick) {
       case 's1': w = addSpikes(x, 1); break;
       case 's2': w = addSpikes(x, 2); break;
@@ -395,10 +411,33 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
       case 'pillar': w = addBlock(x, 28, 58); break;
       case 'sawLow': w = addSaw(x, groundY - 15); break;
       case 'sawMid': w = addSaw(x, groundY - S - 22); break;
+      case 'moving': w = addMovingSaw(x); break;
       case 'blockSpikes': w = addBlock(x, 30, 30); w += addSpikes(x + 30, 2); break;
       case 'stairs': w = addBlock(x, 30, 30); w += addBlock(x + 30, 30, 58); break;
+      // combos: two quick actions in a row
+      case 'doubleSpike': // jump, land, jump again
+        w = addSpikes(x, 1 + (Math.random() < 0.5 ? 1 : 0));
+        x2 = x + w + speed * 0.55;
+        w = x2 - x + addSpikes(x2, 1 + (Math.random() < 0.4 ? 1 : 0));
+        break;
+      case 'spikeSaw': // jump the spike, then stay down under the saw
+        w = addSpikes(x, 1);
+        x2 = x + w + speed * 0.6;
+        w = x2 - x + addSaw(x2, groundY - S - 22);
+        break;
+      case 'blockRun': // block, spike pit, block
+        addBlock(x, 30, 30); addSpikes(x + 30, 2);
+        w = 78 + addBlock(x + 78, 30, 30);
+        break;
+      case 'sawPair': // jump the low saw, then stay down under the high one
+        w = addSaw(x, groundY - 15);
+        x2 = x + w + speed * 0.6;
+        w = x2 - x + addSaw(x2, groundY - S - 22);
+        break;
     }
-    nextGap = w + speed * (0.62 + Math.random() * 0.6) + 40;
+    // Gaps shrink from 0.62-1.22 s to 0.40-0.80 s over the first 90 seconds.
+    const gapMin = 0.62 - 0.22 * tight, gapRange = 0.6 - 0.2 * tight;
+    nextGap = w + speed * (gapMin + Math.random() * gapRange) + 40;
   }
 
   // ---------- collision helpers ----------
@@ -411,14 +450,20 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
   // ---------- simulation step ----------
   function step(dt){
     elapsed += dt;
-    speed = Math.min(780, 320 + elapsed * 7);
+    speed = speedAt(elapsed);
     const dx = speed * dt;
     dist += dx;
     score = Math.floor(dist / 12);
     const m = Math.floor(score / 100) * 100;
     if (m > lastMilestone) { lastMilestone = m; flashT = 0.9; blip(780, 1560, 0.14, 'square', 0.04); }
 
-    for (const o of obs) { o.x -= dx; if (o.type === 'saw') o.spin += dt * 12; }
+    for (const o of obs) {
+      o.x -= dx;
+      if (o.type === 'saw') {
+        o.spin += dt * 12;
+        if (o.amp) { o.t += dt; o.cy = o.base + Math.sin(o.phase + o.t * o.freq) * o.amp; o.y = o.cy - o.r; }
+      }
+    }
     obs = obs.filter(o => o.x + o.w > -60);
     sinceSpawn += dx;
     if (sinceSpawn >= nextGap) { spawn(); sinceSpawn = 0; }
