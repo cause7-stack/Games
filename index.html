@@ -59,7 +59,18 @@ button:focus-visible, input:focus-visible{ outline:3px solid var(--cube); outlin
   padding:16px; background:rgba(14,21,28,.5);
 }
 .overlay[hidden]{ display:none; }
-#nameModal{ z-index:11; }
+#nameModal, #skinModal{ z-index:11; }
+.row.skin-row{ display:grid; grid-template-columns:1fr auto 1fr; }
+.skin-row .btn{ justify-self:end; }
+.skin-current svg{ width:32px; height:32px; display:block; }
+.skin-grid{ display:grid; grid-template-columns:repeat(3, 1fr); gap:10px; margin-bottom:16px; }
+.skin-opt{
+  display:flex; flex-direction:column; align-items:center; gap:8px; padding:12px 4px 10px;
+  font:inherit; font-size:11px; line-height:1.3; text-align:center; color:var(--ink);
+  background:transparent; border:2px solid var(--faint); border-radius:8px; cursor:pointer; touch-action:manipulation;
+}
+.skin-opt svg{ width:42px; height:42px; }
+.skin-opt[aria-pressed="true"]{ border-color:var(--cube); box-shadow:inset 0 0 0 1px var(--cube); }
 .panel{
   width:100%; max-width:340px; max-height:100%; overflow-y:auto; box-sizing:border-box;
   background:var(--sky); color:var(--ink);
@@ -126,9 +137,10 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
         <div class="row-head"><label for="volume">Volume</label><span id="volVal">70%</span></div>
         <input type="range" id="volume" min="0" max="100" step="5" value="70">
       </div>
-      <div class="row">
+      <div class="row skin-row">
         <span>Skin</span>
-        <button type="button" class="btn" id="skinBtn"><span id="skinIcon" aria-hidden="true"></span><span id="skinName">Cube</span></button>
+        <span class="skin-current" id="skinIcon"></span>
+        <button type="button" class="btn" id="skinBtn">Select</button>
       </div>
       <div class="row">
         <span>Nickname<span class="sub" id="nickVal"></span></span>
@@ -136,6 +148,14 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
       </div>
     </div>
     <div class="actions"><button type="button" class="btn primary wide" id="settingsDone">Done</button></div>
+  </div>
+</div>
+
+<div class="overlay" id="skinModal" hidden role="dialog" aria-modal="true" aria-labelledby="skinTitle">
+  <div class="panel">
+    <h2 id="skinTitle">Choose a skin</h2>
+    <div class="skin-grid" id="skinGrid"></div>
+    <div class="actions"><button type="button" class="btn primary wide" id="skinDone">Close</button></div>
   </div>
 </div>
 
@@ -233,14 +253,16 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
     mini:    { name: 'Mini',         hint: 'Half size, lower jumps', color: '#2F9E44' },
     ball:    { name: 'Ball',         hint: 'Jump flips you between floor and ceiling', color: '#E8590C' },
     ship:    { name: 'Ship',         hint: 'Hold to fly up, let go to drop', color: '#7048E8' },
-    mirror:  { name: 'Mirror',       hint: 'Everything runs the other way', color: '#1098AD' }
+    mirror:  { name: 'Mirror',       hint: 'Everything runs the other way', color: '#1098AD' },
+    spider:  { name: 'Spider',       hint: 'Jump snaps you instantly to the other side', color: '#1C7ED6' }
   };
   let mode = 'normal';          // normal | gravity | mini | ball | ship | mirror
   let phase = 'normal';         // normal | entryPending | entryPlaced | inMode | exitPending | exitPlaced
-  let pendingMode = null, lastMode = null, modeT = 0, nextSurprise = SURPRISE_EVERY, ballSide = 'floor';
+  let pendingMode = null, lastMode = null, modeT = 0, nextSurprise = SURPRISE_EVERY, ballSide = 'floor', spiderFresh = false;
   let bannerT = 0, bannerText = '', bannerHint = '', bannerColor = '';
   const ceilY = () => groundY - CEIL;
-  const ceilOn = () => mode === 'gravity' || mode === 'ball' || mode === 'ship';
+  const ceilOn = () => mode === 'gravity' || mode === 'ball' || mode === 'ship' || mode === 'spider';
+  const streak = { x: 0, y1: 0, y2: 0, w: 0, t: 0 }; // spider teleport flash
 
   // Scores from the easier first version are kept under the old keys and no longer used.
   best = parseInt(lsGet('cuberun-best2'), 10) || 0;
@@ -320,14 +342,26 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
   // ---------- skins ----------
   const SKINS = [
     { id: 'cube', name: 'Cube', icon: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3" fill="#B0124D"/><rect x="5" y="5" width="14" height="14" rx="2" fill="#FF3D7F"/><circle cx="13" cy="11" r="4" fill="#fff"/><circle cx="14.4" cy="11" r="2" fill="#1A2630"/></svg>' },
-    { id: 'ball', name: 'Football', icon: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5" fill="#fff" stroke="#1F2A33" stroke-width="1.3"/><g stroke="#1F2A33" stroke-width="1.1"><line x1="12" y1="8.5" x2="12" y2="5"/><line x1="15.3" y1="10.9" x2="18.7" y2="9.8"/><line x1="14.1" y1="14.8" x2="16.1" y2="17.7"/><line x1="9.9" y1="14.8" x2="7.9" y2="17.7"/><line x1="8.7" y1="10.9" x2="5.3" y2="9.8"/></g><polygon points="12,8.5 15.3,10.9 14.1,14.8 9.9,14.8 8.7,10.9" fill="#1F2A33"/></svg>' }
+    { id: 'ball', name: 'Football', icon: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5" fill="#fff" stroke="#1F2A33" stroke-width="1.3"/><g stroke="#1F2A33" stroke-width="1.1"><line x1="12" y1="8.5" x2="12" y2="5"/><line x1="15.3" y1="10.9" x2="18.7" y2="9.8"/><line x1="14.1" y1="14.8" x2="16.1" y2="17.7"/><line x1="9.9" y1="14.8" x2="7.9" y2="17.7"/><line x1="8.7" y1="10.9" x2="5.3" y2="9.8"/></g><polygon points="12,8.5 15.3,10.9 14.1,14.8 9.9,14.8 8.7,10.9" fill="#1F2A33"/></svg>' },
+    { id: 'rubik', name: "Rubik's cube", icon: '<svg viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="3" fill="#16181C"/><rect x="3.6" y="3.6" width="5" height="5" rx="1" fill="#FFFFFF"/><rect x="9.5" y="3.6" width="5" height="5" rx="1" fill="#C41E3A"/><rect x="15.4" y="3.6" width="5" height="5" rx="1" fill="#0051BA"/><rect x="3.6" y="9.5" width="5" height="5" rx="1" fill="#FFD500"/><rect x="9.5" y="9.5" width="5" height="5" rx="1" fill="#009E60"/><rect x="15.4" y="9.5" width="5" height="5" rx="1" fill="#FF5800"/><rect x="3.6" y="15.4" width="5" height="5" rx="1" fill="#C41E3A"/><rect x="9.5" y="15.4" width="5" height="5" rx="1" fill="#FFFFFF"/><rect x="15.4" y="15.4" width="5" height="5" rx="1" fill="#009E60"/></svg>' }
   ];
-  let skin = lsGet('cuberun-skin') === 'ball' ? 'ball' : 'cube';
+  const savedSkin = lsGet('cuberun-skin');
+  let skin = SKINS.some(s => s.id === savedSkin) ? savedSkin : 'cube';
+
+  // Rubik's cube: starts white, shows a different colour after every landing
+  const RUBIK = ['#FFFFFF', '#FFD500', '#C41E3A', '#009E60', '#0051BA', '#FF5800'];
+  let rubikColor = RUBIK[0];
+  function onLand(){
+    if (skin !== 'rubik') return;
+    const others = RUBIK.filter(c => c !== rubikColor);
+    rubikColor = others[Math.floor(Math.random() * others.length)];
+  }
+
   function syncSkin(){
     const s = SKINS.find(x => x.id === skin);
     $('skinIcon').innerHTML = s.icon;
-    $('skinName').textContent = s.name;
-    $('skinBtn').setAttribute('aria-label', 'Skin: ' + s.name + '. Tap to change');
+    $('skinIcon').setAttribute('aria-label', 'Current skin: ' + s.name);
+    $('skinBtn').setAttribute('aria-label', 'Select skin. Current: ' + s.name);
   }
 
   // ---------- background squares ----------
@@ -345,6 +379,7 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
     score = 0; dist = 0; elapsed = 0; speed = speedAt(0); lastMilestone = 0;
     obs = []; parts = []; sinceSpawn = 0; nextGap = worldW * 0.6;
     mode = 'normal'; phase = 'normal'; pendingMode = null; modeT = 0; nextSurprise = SURPRISE_EVERY; bannerT = 0;
+    rubikColor = RUBIK[0]; streak.t = 0;
     p.grav = 1; p.w = S; p.h = S;
     p.y = groundY - S; p.vy = 0; p.ang = 0; p.grounded = true; p.holdT = 0;
     p.coyote = 0; p.buffer = 0; p.alive = true; p.squash = 1;
@@ -361,16 +396,33 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
     p.grounded = false; p.coyote = 0; p.buffer = 0; p.squash = 1.1;
     blip(400, 700, 0.08, 'square', 0.045);
   }
+  function teleport(){ // spider mode: snap straight to the opposite surface
+    const fromY = p.y, overlaps = o => o.type === 'block' && PX + 3 < o.x + o.w && PX + p.w - 3 > o.x;
+    if (p.grav > 0) {
+      let t = ceilY();
+      for (const o of obs) if (overlaps(o) && o.side === 'ceil') t = Math.max(t, o.y + o.h);
+      p.y = t; p.grav = -1;
+    } else {
+      let t = groundY;
+      for (const o of obs) if (overlaps(o) && o.side !== 'ceil') t = Math.min(t, o.y);
+      p.y = t - p.h; p.grav = 1;
+    }
+    p.vy = 0; p.grounded = true; p.coyote = 0; p.buffer = 0; p.squash = 0.8;
+    Object.assign(streak, { x: PX + p.w / 2, y1: fromY + p.h / 2, y2: p.y + p.h / 2, w: p.w * 0.6, t: 0.16 });
+    blip(900, 300, 0.07, 'square', 0.05);
+    onLand();
+  }
   function press(){
     held = true;
     if (state !== 'running') return;
     if (mode === 'ship') return; // ship flies while held
     if (mode === 'ball') { if (p.grounded || p.coyote > 0) flip(); else p.buffer = 0.12; return; }
+    if (mode === 'spider') { if (p.grounded || p.coyote > 0) teleport(); else p.buffer = 0.12; return; }
     if (p.grounded || p.coyote > 0) jump(); else p.buffer = 0.13;
   }
   function release(){ held = false; p.holdT = 0; }
   function fastDrop(){
-    if (state !== 'running' || p.grounded || mode === 'ship' || mode === 'ball') return;
+    if (state !== 'running' || p.grounded || mode === 'ship' || mode === 'ball' || mode === 'spider') return;
     p.vy = p.grav > 0 ? Math.max(p.vy, DROP_V) : Math.min(p.vy, -DROP_V);
     p.holdT = 0;
   }
@@ -392,6 +444,7 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
     if (m === 'mini') resizePlayer(S / 2, S / 2);
     if (m === 'ship') { resizePlayer(S, 20); p.grounded = false; p.ang = 0; }
     if (m === 'ball') ballSide = 'floor';
+    if (m === 'spider') { ballSide = 'ceil'; spiderFresh = true; } // first obstacle comes on the floor
     sinceSpawn = 0; nextGap = speed * 0.75;
     const info = MODE_INFO[m];
     showBanner(info.name, info.hint, info.color);
@@ -415,7 +468,9 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
     for (let i = 0; i < 22; i++) {
       const a = Math.random() * Math.PI * 2, v = 120 + Math.random() * 380;
       parts.push({ x: cx, y: cy, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 120, life: 0.9 + Math.random() * 0.5,
-                   max: 1.4, size: 4 + Math.random() * 6, color: skin === 'ball' ? (Math.random() < 0.6 ? 'ball' : 'ball-dark') : (Math.random() < 0.7 ? 'cube' : 'cube-dark'), g: 900 });
+                   max: 1.4, size: 4 + Math.random() * 6, color: skin === 'ball' ? (Math.random() < 0.6 ? 'ball' : 'ball-dark')
+                     : skin === 'rubik' ? RUBIK[Math.floor(Math.random() * RUBIK.length)]
+                     : (Math.random() < 0.7 ? 'cube' : 'cube-dark'), g: 900 });
     }
     blip(260, 50, 0.4, 'sawtooth', 0.07);
     newBest = score > best;
@@ -552,6 +607,23 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
         nextGap = w + speed * (0.62 + Math.random() * 0.3) + 30;
         return;
       }
+      case 'spider': { // floor and ceiling hazards, sometimes in quick pairs
+        const other = s => (s === 'floor' ? 'ceil' : 'floor');
+        const side = spiderFresh || Math.random() < 0.7 ? other(ballSide) : ballSide;
+        spiderFresh = false;
+        const spikes = () => 1 + Math.floor(Math.random() * 3);
+        if (Math.random() < 0.3) { // one side, then the other straight after: two quick taps
+          w = addSpikes(x, 1 + (Math.random() < 0.5 ? 1 : 0), side);
+          const x2 = x + w + speed * 0.32;
+          w = x2 - x + addSpikes(x2, 1 + (Math.random() < 0.5 ? 1 : 0), other(side));
+          ballSide = other(side);
+        } else {
+          w = Math.random() < 0.8 ? addSpikes(x, spikes(), side) : addSawRel(x, 15, side);
+          ballSide = side;
+        }
+        nextGap = w + speed * (0.45 + Math.random() * 0.3) + 30;
+        return;
+      }
       case 'ship': {
         const r = Math.random();
         if (r < 0.3) w = addBlock(x, 26, 45 + Math.random() * 50, 'floor');
@@ -639,7 +711,9 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
           const sy = p.grav > 0 ? p.y + H : p.y;
           for (let i = 0; i < 5; i++) parts.push({ x: PX + Math.random() * p.w, y: sy, vx: -speed * 0.4 - Math.random() * 80,
             vy: (-40 - Math.random() * 90) * p.grav, life: 0.35, max: 0.35, size: 3, color: 'ink', g: 600 * p.grav });
+          onLand();
           if (mode === 'ball') { if (p.buffer > 0) flip(); }
+          else if (mode === 'spider') { if (p.buffer > 0) teleport(); }
           else if (p.buffer > 0 || held) jump();
         }
         if (p.grounded) p.coyote = 0.08;
@@ -660,7 +734,7 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
       if (p.grounded && Math.random() < 0.5) {
         const ty = p.grav > 0 ? p.y + H - (5 + Math.random() * 8) * k : p.y + (5 + Math.random() * 8) * k;
         parts.push({ x: PX + 2, y: ty, vx: -speed * 0.55, vy: (-10 - Math.random() * 20) * p.grav,
-                     life: 0.3, max: 0.3, size: (3 + Math.random() * 3) * k, color: skin === 'ball' ? 'muted' : 'cube', g: 0 });
+                     life: 0.3, max: 0.3, size: (3 + Math.random() * 3) * k, color: skin === 'ball' ? 'muted' : skin === 'rubik' ? rubikColor : 'cube', g: 0 });
       }
     }
 
@@ -698,6 +772,7 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
     for (const q of parts) { q.life -= dt; q.x += q.vx * dt; q.y += q.vy * dt; q.vy += (q.g || 0) * dt; }
     parts = parts.filter(q => q.life > 0);
     if (shake > 0) shake -= dt;
+    if (streak.t > 0) streak.t -= dt;
     if (flashT > 0) flashT -= dt;
     if (bannerT > 0 && state === 'running') bannerT -= dt;
     if (state === 'dead') deadT += dt;
@@ -742,7 +817,12 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
     ctx.beginPath(); ctx.arc(0, 0, R - 0.6, 0, Math.PI * 2); ctx.strokeStyle = dark; ctx.lineWidth = 1.2; ctx.stroke();
   }
 
-  function drawSkin(){ if (skin === 'ball') drawBall(); else drawCubeBody(); }
+  function drawSkin(){ if (skin === 'ball') drawBall(); else if (skin === 'rubik') drawRubik(); else drawCubeBody(); }
+  function drawRubik(){
+    ctx.fillStyle = '#16181C'; rr(-15, -15, 30, 30, 4); ctx.fill();
+    ctx.fillStyle = rubikColor;
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) { rr(-13 + i * 9, -13 + j * 9, 8, 8, 1.5); ctx.fill(); }
+  }
 
   function drawShip(){
     // hull
@@ -871,10 +951,18 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
       } else if (o.type === 'saw') drawSaw(o);
     }
 
+    // spider teleport flash
+    if (streak.t > 0) {
+      ctx.globalAlpha = Math.min(1, streak.t / 0.16) * 0.5;
+      ctx.fillStyle = MODE_INFO.spider.color;
+      ctx.fillRect(streak.x - streak.w / 2, Math.min(streak.y1, streak.y2), streak.w, Math.abs(streak.y2 - streak.y1));
+      ctx.globalAlpha = 1;
+    }
+
     // particles
     for (const q of parts) {
       ctx.globalAlpha = Math.max(0, q.life / q.max);
-      ctx.fillStyle = C[q.color] || C.ink;
+      ctx.fillStyle = C[q.color] || q.color || C.ink;
       ctx.fillRect(q.x - q.size / 2, q.y - q.size / 2, q.size, q.size);
     }
     ctx.globalAlpha = 1;
@@ -951,7 +1039,7 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
 
   // ---------- modal windows ----------
   const settingsModal = $('settingsModal'), boardModal = $('boardModal'), nameModal = $('nameModal');
-  const modalsTopFirst = [nameModal, boardModal, settingsModal];
+  const modalsTopFirst = [nameModal, $('skinModal'), boardModal, settingsModal];
   const anyModal = () => modalsTopFirst.some(m => !m.hidden);
   const returnFocus = new Map();
   let nameFirst = false;
@@ -992,13 +1080,30 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
   });
   volIn.addEventListener('change', () => blip(660, 990, 0.08));
 
-  $('skinBtn').addEventListener('click', () => {
-    const i = SKINS.findIndex(x => x.id === skin);
-    skin = SKINS[(i + 1) % SKINS.length].id;
-    p.ang = 0;
-    lsSet('cuberun-skin', skin);
-    syncSkin();
-  });
+  // skin picker
+  const skinModal = $('skinModal'), skinGrid = $('skinGrid');
+  function openSkinPicker(){
+    skinGrid.textContent = '';
+    let current = null;
+    SKINS.forEach(s => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'skin-opt';
+      b.setAttribute('aria-pressed', s.id === skin ? 'true' : 'false');
+      b.innerHTML = s.icon;
+      const label = document.createElement('span'); label.textContent = s.name; b.appendChild(label);
+      b.addEventListener('click', () => {
+        skin = s.id; p.ang = 0; rubikColor = RUBIK[0];
+        lsSet('cuberun-skin', skin);
+        syncSkin();
+        closeModal(skinModal);
+      });
+      if (s.id === skin) current = b;
+      skinGrid.appendChild(b);
+    });
+    openModal(skinModal, current);
+  }
+  $('skinBtn').addEventListener('click', openSkinPicker);
+  $('skinDone').addEventListener('click', () => closeModal(skinModal));
 
   function openSettings(){
     syncVol(); syncSkin();
