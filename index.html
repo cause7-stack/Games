@@ -60,6 +60,10 @@ button:focus-visible, input:focus-visible{ outline:3px solid var(--cube); outlin
 }
 .overlay[hidden]{ display:none; }
 #nameModal, #skinModal{ z-index:11; }
+#version{
+  position:absolute; right:calc(12px + env(safe-area-inset-right, 0px)); bottom:calc(8px + env(safe-area-inset-bottom, 0px));
+  font-size:10px; color:var(--muted); pointer-events:none; letter-spacing:.5px;
+}
 .row.skin-row{ display:grid; grid-template-columns:1fr auto 1fr; }
 .skin-row .btn{ justify-self:end; }
 .skin-current svg{ width:32px; height:32px; display:block; }
@@ -121,6 +125,7 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
 </head>
 <body>
 <canvas id="game" aria-label="Cube Run game. Tap or press space to jump."></canvas>
+<div id="version">v1.8</div>
 
 <button id="settingsBtn" class="icon-btn" type="button" aria-label="Settings">
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
