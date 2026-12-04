@@ -125,7 +125,7 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
 </head>
 <body>
 <canvas id="game" aria-label="Cube Run game. Tap or press space to jump."></canvas>
-<div id="version">v1.8</div>
+<div id="version"></div>
 
 <button id="settingsBtn" class="icon-btn" type="button" aria-label="Settings">
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
@@ -187,6 +187,11 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
 
 <script>
 (() => {
+  // ===== Version =====
+  // Bump this and version.json together on every release. Open games reload to the new version
+  // automatically, but only between runs (on the start or game-over screen).
+  const VERSION = '1.9';
+
   // ===== Online leaderboard (Supabase) =====
   // Project URL and publishable (anon) key. Leave empty to play offline.
   const ONLINE_URL = 'https://mervvzykqzozsdkxrnzx.supabase.co';
@@ -250,6 +255,11 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
   let rankText = '', runId = 0;
   let obs = [], parts = [], bgSq = [];
   const p = { y: 0, vy: 0, ang: 0, grounded: true, holdT: 0, coyote: 0, buffer: 0, alive: true, squash: 1, grav: 1, w: S, h: S };
+  const p2 = { y: 0, vy: 0, ang: 0, grounded: false, holdT: 0, coyote: 0, buffer: 0, squash: 1, grav: -1, w: S, h: S, active: false }; // dual mode
+
+  // flying spikes: every 400 points, warned at the right edge first
+  const FLY_EVERY = 400, FLY_EXTRA = 260, FLY_WARN = 0.9, FLY_COLOR = '#E03131';
+  let nextFly = FLY_EVERY, flyWarn = null;
 
   // ---------- surprise modes (portal every 1000 points, 10 seconds each) ----------
   const MODE_SECONDS = 10, SURPRISE_EVERY = 1000, CEIL = 150;
@@ -259,14 +269,15 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
     ball:    { name: 'Ball',         hint: 'Jump flips you between floor and ceiling', color: '#E8590C' },
     ship:    { name: 'Ship',         hint: 'Hold to fly up, let go to drop', color: '#7048E8' },
     mirror:  { name: 'Mirror',       hint: 'Everything runs the other way', color: '#1098AD' },
-    spider:  { name: 'Spider',       hint: 'Jump snaps you instantly to the other side', color: '#1C7ED6' }
+    spider:  { name: 'Spider',       hint: 'Jump snaps you instantly to the other side', color: '#1C7ED6' },
+    dual:    { name: 'Dual',         hint: 'Two of you. One jump moves both', color: '#AE3EC9' }
   };
   let mode = 'normal';          // normal | gravity | mini | ball | ship | mirror
   let phase = 'normal';         // normal | entryPending | entryPlaced | inMode | exitPending | exitPlaced
   let pendingMode = null, lastMode = null, modeT = 0, nextSurprise = SURPRISE_EVERY, ballSide = 'floor', spiderFresh = false;
   let bannerT = 0, bannerText = '', bannerHint = '', bannerColor = '';
   const ceilY = () => groundY - CEIL;
-  const ceilOn = () => mode === 'gravity' || mode === 'ball' || mode === 'ship' || mode === 'spider';
+  const ceilOn = () => mode === 'gravity' || mode === 'ball' || mode === 'ship' || mode === 'spider' || mode === 'dual';
   const streak = { x: 0, y1: 0, y2: 0, w: 0, t: 0 }; // spider teleport flash
 
   // Scores from the easier first version are kept under the old keys and no longer used.
@@ -385,17 +396,20 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
     obs = []; parts = []; sinceSpawn = 0; nextGap = worldW * 0.6;
     mode = 'normal'; phase = 'normal'; pendingMode = null; modeT = 0; nextSurprise = SURPRISE_EVERY; bannerT = 0;
     rubikColor = RUBIK[0]; streak.t = 0;
+    p2.active = false; flyWarn = null; nextFly = FLY_EVERY;
     p.grav = 1; p.w = S; p.h = S;
     p.y = groundY - S; p.vy = 0; p.ang = 0; p.grounded = true; p.holdT = 0;
     p.coyote = 0; p.buffer = 0; p.alive = true; p.squash = 1;
   }
   function start(){ reset(); runId++; rankText = ''; state = 'running'; blip(440, 880, 0.12); }
 
-  function jump(){
-    p.vy = JV * (mode === 'mini' ? 0.78 : 1) * p.grav;
-    p.grounded = false; p.coyote = 0; p.holdT = HOLD_T; p.buffer = 0; p.squash = 1.12;
-    blip(520, 900, 0.09, 'square', 0.045);
+  function jumpBody(b){
+    // dual mode: lower, fixed-height jumps so each cube stays in its own half and never reaches the other side's hazards
+    const k = mode === 'mini' ? 0.78 : mode === 'dual' ? 0.85 : 1;
+    b.vy = JV * k * b.grav;
+    b.grounded = false; b.coyote = 0; b.holdT = mode === 'dual' ? 0 : HOLD_T; b.buffer = 0; b.squash = 1.12;
   }
+  function jump(){ jumpBody(p); blip(520, 900, 0.09, 'square', 0.045); }
   function flip(){ // ball mode
     p.grav = -p.grav; p.vy = 180 * p.grav;
     p.grounded = false; p.coyote = 0; p.buffer = 0; p.squash = 1.1;
@@ -423,13 +437,28 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
     if (mode === 'ship') return; // ship flies while held
     if (mode === 'ball') { if (p.grounded || p.coyote > 0) flip(); else p.buffer = 0.12; return; }
     if (mode === 'spider') { if (p.grounded || p.coyote > 0) teleport(); else p.buffer = 0.12; return; }
+    if (mode === 'dual') { // one tap jumps both cubes
+      let any = false;
+      for (const b of [p, p2]) { if (b.grounded || b.coyote > 0) { jumpBody(b); any = true; } else b.buffer = 0.13; }
+      if (any) blip(520, 900, 0.09, 'square', 0.045);
+      return;
+    }
     if (p.grounded || p.coyote > 0) jump(); else p.buffer = 0.13;
   }
-  function release(){ held = false; p.holdT = 0; }
+  function release(){ held = false; p.holdT = 0; p2.holdT = 0; }
   function fastDrop(){
-    if (state !== 'running' || p.grounded || mode === 'ship' || mode === 'ball' || mode === 'spider') return;
-    p.vy = p.grav > 0 ? Math.max(p.vy, DROP_V) : Math.min(p.vy, -DROP_V);
-    p.holdT = 0;
+    if (state !== 'running' || mode === 'ship' || mode === 'ball' || mode === 'spider') return;
+    for (const b of (p2.active ? [p, p2] : [p])) {
+      if (b.grounded) continue;
+      b.vy = b.grav > 0 ? Math.max(b.vy, DROP_V) : Math.min(b.vy, -DROP_V);
+      b.holdT = 0;
+    }
+  }
+  function puff(x, y, color){
+    for (let i = 0; i < 12; i++) {
+      const a = Math.random() * Math.PI * 2, v = 60 + Math.random() * 160;
+      parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.45, max: 0.45, size: 3 + Math.random() * 3, color, g: 0 });
+    }
   }
 
   // keep the side the player stands on in place while changing size
@@ -450,12 +479,18 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
     if (m === 'ship') { resizePlayer(S, 20); p.grounded = false; p.ang = 0; }
     if (m === 'ball') ballSide = 'floor';
     if (m === 'spider') { ballSide = 'ceil'; spiderFresh = true; } // first obstacle comes on the floor
+    if (m === 'dual') {
+      Object.assign(p2, { active: true, y: ceilY(), vy: 0, ang: 0, grounded: true, holdT: 0, coyote: 0, buffer: 0,
+                          squash: 0.8, grav: -1, w: p.w, h: p.h });
+      puff(PX + p.w / 2, ceilY() + p.h / 2, MODE_INFO.dual.color);
+    }
     sinceSpawn = 0; nextGap = speed * 0.75;
     const info = MODE_INFO[m];
     showBanner(info.name, info.hint, info.color);
     blip(300, 1200, 0.3, 'square', 0.05);
   }
   function endMode(){
+    if (p2.active) { p2.active = false; puff(PX + p2.w / 2, p2.y + p2.h / 2, MODE_INFO.dual.color); }
     mode = 'normal'; phase = 'normal'; modeT = 0;
     p.grav = 1; p.grounded = false; p.holdT = 0; p.buffer = 0;
     resizePlayer(S, S);
@@ -469,7 +504,8 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
 
   function die(){
     state = 'dead'; deadT = 0; shake = 0.3; p.alive = false; held = false;
-    const cx = PX + p.w / 2, cy = p.y + p.h / 2;
+    for (const b of (p2.active ? [p, p2] : [p])) {
+    const cx = PX + b.w / 2, cy = b.y + b.h / 2;
     for (let i = 0; i < 22; i++) {
       const a = Math.random() * Math.PI * 2, v = 120 + Math.random() * 380;
       parts.push({ x: cx, y: cy, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 120, life: 0.9 + Math.random() * 0.5,
@@ -477,6 +513,8 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
                      : skin === 'rubik' ? RUBIK[Math.floor(Math.random() * RUBIK.length)]
                      : (Math.random() < 0.7 ? 'cube' : 'cube-dark'), g: 900 });
     }
+    }
+    p2.active = false;
     blip(260, 50, 0.4, 'sawtooth', 0.07);
     newBest = score > best;
     if (newBest) {
@@ -596,6 +634,13 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
     if (phase === 'exitPending')  { addPortal(x, null, true); phase = 'exitPlaced'; nextGap = 40; return; }
     if (phase === 'entryPlaced' || phase === 'exitPlaced') { nextGap = 40; return; } // wait for the player to reach the portal
     if (phase === 'inMode') return spawnMode(x);
+    if (score >= nextFly) { // flying spike: warn first, launch, keep the space around it clear
+      flyWarn = { t: FLY_WARN, cy: Math.random() < 0.5 ? groundY - 12 : groundY - 50 };
+      nextFly = (Math.floor(score / FLY_EVERY) + 1) * FLY_EVERY;
+      const D = worldW + 40 - PX;
+      nextGap = Math.max(speed * 0.5, speed * (FLY_WARN + D / (speed + FLY_EXTRA) + 0.6) - (worldW + 30 - PX));
+      return;
+    }
     nextGap = gapAfter(spawnPattern(pickNormal(), x, 'floor'));
   }
 
@@ -610,6 +655,15 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
         ballSide = side === 'floor' ? 'ceil' : 'floor';
         w = Math.random() < 0.75 ? addSpikes(x, 1 + Math.floor(Math.random() * 3), side) : addSawRel(x, 15, side);
         nextGap = w + speed * (0.62 + Math.random() * 0.3) + 30;
+        return;
+      }
+      case 'dual': {
+        const hazard = side => Math.random() < 0.8 ? addSpikes(x, 1 + (Math.random() < 0.45 ? 1 : 0), side) : addSawRel(x, 15, side);
+        const r = Math.random();
+        if (r < 0.35) w = hazard('floor');
+        else if (r < 0.7) w = hazard('ceil');
+        else w = Math.max(hazard('floor'), hazard('ceil'));
+        nextGap = w + speed * (0.6 + Math.random() * 0.35) + 40;
         return;
       }
       case 'spider': { // floor and ceiling hazards, sometimes in quick pairs
@@ -661,7 +715,7 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
     if (m > lastMilestone) { lastMilestone = m; flashT = 0.9; blip(780, 1560, 0.14, 'square', 0.04); }
 
     for (const o of obs) {
-      o.x -= dx;
+      o.x -= dx + (o.vx || 0) * dt;
       if (o.type === 'saw') {
         o.spin += dt * 12;
         if (o.amp) { o.t += dt; o.cy = o.base + Math.sin(o.phase + o.t * o.freq) * o.amp; o.y = o.cy - o.r; }
@@ -679,97 +733,124 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
     if (phase === 'normal' && score >= nextSurprise) { phase = 'entryPending'; pendingMode = pickMode(); }
     if (phase === 'inMode') { modeT -= dt; if (modeT <= 0) { modeT = 0; phase = 'exitPending'; } }
 
+    if (flyWarn) {
+      flyWarn.t -= dt;
+      if (flyWarn.t <= 0) {
+        obs.push({ type: 'fly', x: worldW + 40, cy: flyWarn.cy, y: flyWarn.cy - 7, w: 30, h: 14, vx: FLY_EXTRA });
+        flyWarn = null;
+        blip(1400, 500, 0.15, 'sawtooth', 0.04);
+      }
+    }
+
     sinceSpawn += dx;
     if (sinceSpawn >= nextGap) { spawn(); sinceSpawn = 0; }
 
     for (const b of bgSq) { b.x -= dx * b.par; b.rot += b.vr * dt; if (b.x < -40) { b.x += 1400; b.y = Math.random(); } }
 
-    // ----- player -----
-    const H = p.h, k = p.w / S, prevTop = p.y, prevBottom = p.y + H, wasGrounded = p.grounded;
-    if (mode === 'ship') {
-      p.vy = Math.max(-430, Math.min(430, p.vy + (held ? -1700 : 1500) * dt));
-      p.y += p.vy * dt;
-      p.grounded = false;
-      if (p.y < ceilY()) { p.y = ceilY(); if (p.vy < 0) p.vy = 0; }
-      if (p.y + H > groundY) { p.y = groundY - H; if (p.vy > 0) p.vy = 0; }
-      p.ang += ((p.vy / 430) * 0.45 - p.ang) * Math.min(1, dt * 12);
-      if (held && Math.random() < 0.6) parts.push({ x: PX - 8, y: p.y + H / 2 + 3, vx: -speed * 0.5, vy: (Math.random() - 0.5) * 40,
-        life: 0.25, max: 0.25, size: 3 + Math.random() * 2, color: 'cube', g: 0 });
-    } else {
-      let g = G * (mode === 'ball' ? 0.9 : 1);
-      if (mode !== 'ball' && p.holdT > 0 && held && p.vy * p.grav < 0) { g *= HOLD_G; p.holdT -= dt; }
-      p.vy = Math.max(-1600, Math.min(1600, p.vy + g * p.grav * dt));
-      p.y += p.vy * dt;
-
-      p.grounded = false;
-      for (const o of obs) {
-        if (o.type !== 'block' || !(PX + 3 < o.x + o.w && PX + p.w - 3 > o.x)) continue;
-        if (p.grav > 0 && p.vy >= 0 && prevBottom <= o.y + 8 && p.y + H >= o.y) { p.y = o.y - H; p.vy = 0; p.grounded = true; }
-        else if (p.grav < 0 && p.vy <= 0 && prevTop >= o.y + o.h - 8 && p.y <= o.y + o.h) { p.y = o.y + o.h; p.vy = 0; p.grounded = true; }
-      }
-      if (p.y + H >= groundY) { p.y = groundY - H; if (p.grav > 0) { p.vy = 0; p.grounded = true; } else if (p.vy > 0) p.vy = 0; }
-      if (ceilOn() && p.y <= ceilY()) { p.y = ceilY(); if (p.grav < 0) { p.vy = 0; p.grounded = true; } else if (p.vy < 0) p.vy = 0; }
-
-      if (p.grounded) {
-        if (!wasGrounded) {
-          p.squash = 0.82;
-          const sy = p.grav > 0 ? p.y + H : p.y;
-          for (let i = 0; i < 5; i++) parts.push({ x: PX + Math.random() * p.w, y: sy, vx: -speed * 0.4 - Math.random() * 80,
-            vy: (-40 - Math.random() * 90) * p.grav, life: 0.35, max: 0.35, size: 3, color: 'ink', g: 600 * p.grav });
-          onLand();
-          if (mode === 'ball') { if (p.buffer > 0) flip(); }
-          else if (mode === 'spider') { if (p.buffer > 0) teleport(); }
-          else if (p.buffer > 0 || held) jump();
-        }
-        if (p.grounded) p.coyote = 0.08;
-      } else {
-        p.coyote -= dt;
-      }
-      if (p.buffer > 0) p.buffer -= dt;
-
-      if (mode === 'ball') p.ang += (p.grounded ? dx / (p.w / 2) : SPIN * 1.2 * dt) * p.grav;
-      else if (skin === 'ball') p.ang += p.grounded ? dx / (p.w / 2) : SPIN * 1.2 * dt;
-      else if (!p.grounded) p.ang += SPIN * dt * (mode === 'mini' ? 1.3 : 1);
-      else {
-        const q = Math.PI / 2, target = Math.round(p.ang / q) * q;
-        p.ang += (target - p.ang) * Math.min(1, dt * 25);
-      }
-
-      // trail
-      if (p.grounded && Math.random() < 0.5) {
-        const ty = p.grav > 0 ? p.y + H - (5 + Math.random() * 8) * k : p.y + (5 + Math.random() * 8) * k;
-        parts.push({ x: PX + 2, y: ty, vx: -speed * 0.55, vy: (-10 - Math.random() * 20) * p.grav,
-                     life: 0.3, max: 0.3, size: (3 + Math.random() * 3) * k, color: skin === 'ball' ? 'muted' : skin === 'rubik' ? rubikColor : 'cube', g: 0 });
-      }
+    // ----- players -----
+    if (mode === 'ship') stepShip(dt);
+    else {
+      stepBody(p, dt, dx);
+      if (p2.active) stepBody(p2, dt, dx);
     }
 
     // ----- deadly collisions -----
+    if (bodyHits(p) || (p2.active && bodyHits(p2))) return die();
+  }
+
+  function stepShip(dt){
+    const H = p.h;
+    p.vy = Math.max(-430, Math.min(430, p.vy + (held ? -1700 : 1500) * dt));
+    p.y += p.vy * dt;
+    p.grounded = false;
+    if (p.y < ceilY()) { p.y = ceilY(); if (p.vy < 0) p.vy = 0; }
+    if (p.y + H > groundY) { p.y = groundY - H; if (p.vy > 0) p.vy = 0; }
+    p.ang += ((p.vy / 430) * 0.45 - p.ang) * Math.min(1, dt * 12);
+    if (held && Math.random() < 0.6) parts.push({ x: PX - 8, y: p.y + H / 2 + 3, vx: -speed * 0.5, vy: (Math.random() - 0.5) * 40,
+      life: 0.25, max: 0.25, size: 3 + Math.random() * 2, color: 'cube', g: 0 });
+  }
+
+  // one body that runs, jumps and lands (the player, or the second cube in dual mode)
+  function stepBody(b, dt, dx){
+    const H = b.h, k = b.w / S, prevTop = b.y, prevBottom = b.y + H, wasGrounded = b.grounded;
+    let g = G * (mode === 'ball' ? 0.9 : 1);
+    if (mode !== 'ball' && b.holdT > 0 && held && b.vy * b.grav < 0) { g *= HOLD_G; b.holdT -= dt; }
+    b.vy = Math.max(-1600, Math.min(1600, b.vy + g * b.grav * dt));
+    b.y += b.vy * dt;
+
+    b.grounded = false;
+    for (const o of obs) {
+      if (o.type !== 'block' || !(PX + 3 < o.x + o.w && PX + b.w - 3 > o.x)) continue;
+      if (b.grav > 0 && b.vy >= 0 && prevBottom <= o.y + 8 && b.y + H >= o.y) { b.y = o.y - H; b.vy = 0; b.grounded = true; }
+      else if (b.grav < 0 && b.vy <= 0 && prevTop >= o.y + o.h - 8 && b.y <= o.y + o.h) { b.y = o.y + o.h; b.vy = 0; b.grounded = true; }
+    }
+    if (b.y + H >= groundY) { b.y = groundY - H; if (b.grav > 0) { b.vy = 0; b.grounded = true; } else if (b.vy > 0) b.vy = 0; }
+    if (ceilOn() && b.y <= ceilY()) { b.y = ceilY(); if (b.grav < 0) { b.vy = 0; b.grounded = true; } else if (b.vy < 0) b.vy = 0; }
+
+    if (b.grounded) {
+      if (!wasGrounded) {
+        b.squash = 0.82;
+        const sy = b.grav > 0 ? b.y + H : b.y;
+        for (let i = 0; i < 5; i++) parts.push({ x: PX + Math.random() * b.w, y: sy, vx: -speed * 0.4 - Math.random() * 80,
+          vy: (-40 - Math.random() * 90) * b.grav, life: 0.35, max: 0.35, size: 3, color: 'ink', g: 600 * b.grav });
+        onLand();
+        if (mode === 'ball') { if (b.buffer > 0) flip(); }
+        else if (mode === 'spider') { if (b.buffer > 0) teleport(); }
+        else if (b.buffer > 0 || held) { jumpBody(b); if (b === p) blip(520, 900, 0.09, 'square', 0.045); }
+      }
+      if (b.grounded) b.coyote = 0.08;
+    } else {
+      b.coyote -= dt;
+    }
+    if (b.buffer > 0) b.buffer -= dt;
+
+    if (mode === 'ball') b.ang += (b.grounded ? dx / (b.w / 2) : SPIN * 1.2 * dt) * b.grav;
+    else if (skin === 'ball') b.ang += b.grounded ? dx / (b.w / 2) : SPIN * 1.2 * dt;
+    else if (!b.grounded) b.ang += SPIN * dt * (mode === 'mini' ? 1.3 : 1);
+    else {
+      const q = Math.PI / 2, target = Math.round(b.ang / q) * q;
+      b.ang += (target - b.ang) * Math.min(1, dt * 25);
+    }
+
+    // trail
+    if (b.grounded && Math.random() < 0.5) {
+      const ty = b.grav > 0 ? b.y + H - (5 + Math.random() * 8) * k : b.y + (5 + Math.random() * 8) * k;
+      parts.push({ x: PX + 2, y: ty, vx: -speed * 0.55, vy: (-10 - Math.random() * 20) * b.grav,
+                   life: 0.3, max: 0.3, size: (3 + Math.random() * 3) * k, color: skin === 'ball' ? 'muted' : skin === 'rubik' ? rubikColor : 'cube', g: 0 });
+    }
+  }
+
+  function bodyHits(b){
+    const k = b.w / S;
     let x1, x2, y1, y2;
-    if (mode === 'ship') { x1 = PX + 3; x2 = PX + p.w - 3; y1 = p.y + 3; y2 = p.y + p.h - 2; }
+    if (mode === 'ship') { x1 = PX + 3; x2 = PX + b.w - 3; y1 = b.y + 3; y2 = b.y + b.h - 2; }
     else {
       const ins = (skin === 'ball' ? 6 : 4) * k;
-      x1 = PX + ins; x2 = PX + p.w - ins;
-      y1 = p.grav > 0 ? p.y + ins : p.y + 2 * k;
-      y2 = p.grav > 0 ? p.y + p.h - 2 * k : p.y + p.h - ins;
+      x1 = PX + ins; x2 = PX + b.w - ins;
+      y1 = b.grav > 0 ? b.y + ins : b.y + 2 * k;
+      y2 = b.grav > 0 ? b.y + b.h - 2 * k : b.y + b.h - ins;
     }
     for (const o of obs) {
       if (o.type === 'block') {
         // a small lip on the standing side so landing on a block is safe (not in ship mode)
         const lipTop = mode !== 'ship' && o.side !== 'ceil' ? 5 : 0, lipBot = mode !== 'ship' && o.side === 'ceil' ? 5 : 0;
-        if (rectHit(x1, y1, x2, y2, o.x, o.y + lipTop, o.x + o.w, o.y + o.h - lipBot)) return die();
+        if (rectHit(x1, y1, x2, y2, o.x, o.y + lipTop, o.x + o.w, o.y + o.h - lipBot)) return true;
       } else if (o.type === 'spike') {
         for (let i = 0; i < o.n; i++) {
           const sx = o.x + i * 24;
           if (o.side === 'ceil') {
             if (rectHit(x1, y1, x2, y2, sx + 7, o.y, sx + 17, o.y + 15) ||
-                rectHit(x1, y1, x2, y2, sx + 10, o.y + 15, sx + 14, o.y + 23)) return die();
+                rectHit(x1, y1, x2, y2, sx + 10, o.y + 15, sx + 14, o.y + 23)) return true;
           } else if (rectHit(x1, y1, x2, y2, sx + 7, o.y + 11, sx + 17, o.y + 26) ||
-                     rectHit(x1, y1, x2, y2, sx + 10, o.y + 3, sx + 14, o.y + 11)) return die();
+                     rectHit(x1, y1, x2, y2, sx + 10, o.y + 3, sx + 14, o.y + 11)) return true;
         }
       } else if (o.type === 'saw') {
-        if (circleRect(o.x + o.r, o.cy, o.r - 3, x1, y1, x2, y2)) return die();
+        if (circleRect(o.x + o.r, o.cy, o.r - 3, x1, y1, x2, y2)) return true;
+      } else if (o.type === 'fly') {
+        if (rectHit(x1, y1, x2, y2, o.x + 3, o.cy - 4, o.x + o.w - 4, o.cy + 4)) return true;
       }
     }
+    return false;
   }
 
   // ---------- effects (run every frame) ----------
@@ -782,6 +863,7 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
     if (bannerT > 0 && state === 'running') bannerT -= dt;
     if (state === 'dead') deadT += dt;
     p.squash += (1 - p.squash) * Math.min(1, dt * 14);
+    p2.squash += (1 - p2.squash) * Math.min(1, dt * 14);
     blinkT -= dt; if (blinkT < -0.12) blinkT = 2 + Math.random() * 3;
     if (state === 'ready') {
       for (const b of bgSq) { b.x -= 30 * b.par * dt; b.rot += b.vr * dt; if (b.x < -40) { b.x += 1400; b.y = Math.random(); } }
@@ -842,20 +924,20 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
     ctx.save(); ctx.translate(-2, -7); ctx.scale(0.42, 0.42); drawSkin(); ctx.restore();
   }
 
-  function drawPlayer(){
+  function drawPlayer(b){
     ctx.save();
-    const cx = PX + p.w / 2;
+    const cx = PX + b.w / 2;
     if (mode === 'ship') {
-      ctx.translate(cx, p.y + p.h / 2); ctx.rotate(p.ang); drawShip();
+      ctx.translate(cx, b.y + b.h / 2); ctx.rotate(b.ang); drawShip();
       ctx.restore(); return;
     }
-    const sq = p.squash, k = p.w / S;
+    const sq = b.squash, k = b.w / S;
     // squash towards the surface the player stands on
-    if (p.grav > 0) ctx.translate(cx, p.y + p.h - (p.h / 2) * sq);
-    else ctx.translate(cx, p.y + (p.h / 2) * sq);
+    if (b.grav > 0) ctx.translate(cx, b.y + b.h - (b.h / 2) * sq);
+    else ctx.translate(cx, b.y + (b.h / 2) * sq);
     ctx.scale((1 + (1 - sq) * 0.6) * k, sq * k);
-    if (p.grav < 0 && mode !== 'ball') ctx.scale(1, -1); // upside down on the ceiling
-    ctx.rotate(p.ang);
+    if (b.grav < 0 && mode !== 'ball') ctx.scale(1, -1); // upside down on the ceiling
+    ctx.rotate(b.ang);
     drawSkin();
     ctx.restore();
   }
@@ -872,6 +954,18 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
     }
     // little cheek notch
     ctx.fillStyle = C['cube-dark']; ctx.fillRect(-9, 6, 6, 3);
+  }
+
+  function drawFly(o){
+    ctx.fillStyle = FLY_COLOR;
+    ctx.beginPath();
+    ctx.moveTo(o.x, o.cy); ctx.lineTo(o.x + o.w, o.cy - 7); ctx.lineTo(o.x + o.w - 6, o.cy); ctx.lineTo(o.x + o.w, o.cy + 7);
+    ctx.closePath(); ctx.fill();
+    ctx.globalAlpha = 0.45;
+    ctx.fillRect(o.x + o.w + 3, o.cy - 1, 18, 2);
+    ctx.fillRect(o.x + o.w + 9, o.cy - 5, 10, 1.5);
+    ctx.fillRect(o.x + o.w + 9, o.cy + 3.5, 10, 1.5);
+    ctx.globalAlpha = 1;
   }
 
   function drawPortal(o){
@@ -950,6 +1044,8 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
         }
       } else if (o.type === 'portal') {
         drawPortal(o);
+      } else if (o.type === 'fly') {
+        drawFly(o);
       } else if (o.type === 'block') {
         ctx.fillStyle = C.ink; ctx.fillRect(o.x, o.y, o.w, o.h);
         ctx.strokeStyle = C.sky; ctx.lineWidth = 2; ctx.strokeRect(o.x + 5, o.y + 5, o.w - 10, o.h - 10);
@@ -972,9 +1068,16 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
     }
     ctx.globalAlpha = 1;
 
-    if (p.alive) drawPlayer();
+    if (p.alive) { drawPlayer(p); if (p2.active) drawPlayer(p2); }
 
     ctx.setTransform(k, 0, 0, k, sx * k, sy * k); // HUD is never mirrored
+
+    // flying spike warning at the right edge, at the height it will come in
+    if (flyWarn && state === 'running' && Math.floor(flyWarn.t * 8) % 2 === 0) {
+      const wx = worldW - 22, wy = flyWarn.cy;
+      ctx.fillStyle = FLY_COLOR; ctx.beginPath(); ctx.arc(wx, wy, 10, 0, Math.PI * 2); ctx.fill();
+      text('!', wx, wy + 1, 14, 'center', '#FFFFFF');
+    }
 
     // mode timer bar and banner
     if (mode !== 'normal' && state !== 'ready') {
@@ -1018,6 +1121,7 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
       if (newBest) { text('New best!', worldW / 2, y, 12, 'center', C.cube); y += 18; }
       if (rankText) { text(rankText, worldW / 2, y, 11, 'center', C.muted); y += 18; }
       if (deadT > 0.45) text(coarse ? 'Tap to play again' : 'Press space to play again', worldW / 2, Math.max(y + 8, cy + 78), 12);
+      if (updatePending) text('Updating to v' + updatePending + '...', worldW / 2, groundY + 26, 11, 'center', C.muted);
     } else if (state === 'paused') {
       text('Paused', worldW / 2, cy, 28);
       text(coarse ? 'Tap to continue' : 'Press space to continue', worldW / 2, cy + 36, 12);
@@ -1037,6 +1141,7 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
       while (acc >= STEP) { step(STEP); acc -= STEP; if (state !== 'running') { acc = 0; break; } }
     }
     updateFx(dt);
+    maybeReload();
     const hideBoard = state === 'running';
     if (boardBtn.hidden !== hideBoard) boardBtn.hidden = hideBoard;
     draw();
@@ -1234,6 +1339,32 @@ input[type=range]{ width:100%; height:28px; margin:0; accent-color:var(--cube); 
 
   window.addEventListener('resize', resize);
   window.addEventListener('orientationchange', () => setTimeout(resize, 150));
+
+  // ---------- automatic update ----------
+  let updatePending = null;
+  async function checkVersion(){
+    if (!/^https?:$/.test(location.protocol)) return;
+    try {
+      const res = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
+      if (!res.ok) return;
+      const v = String((await res.json()).version || '');
+      if (v && v !== VERSION) updatePending = v;
+    } catch (e) { /* offline or not hosted with version.json: keep playing */ }
+  }
+  function maybeReload(){
+    if (!updatePending || anyModal()) return;
+    // never interrupt a run; on game over wait for the score to finish saving
+    const safe = state === 'ready' || (state === 'dead' && deadT > 2.5 && rankText !== 'Saving score...');
+    if (!safe) return;
+    const [v, ts] = (lsGet('cuberun-reloaded-for') || '').split('|');
+    if (v === updatePending && Date.now() - (+ts || 0) < 120000) return; // tried recently: give the server time to catch up
+    lsSet('cuberun-reloaded-for', updatePending + '|' + Date.now());
+    location.replace(location.pathname + '?v=' + encodeURIComponent(updatePending) + location.hash);
+  }
+  $('version').textContent = 'v' + VERSION;
+  setTimeout(checkVersion, 1500);
+  setInterval(checkVersion, 120000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkVersion(); });
 
   // ---------- start ----------
   syncVol();
